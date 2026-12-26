@@ -16,6 +16,8 @@ export interface PlaybackSubtitlesInput {
   effectiveMediaUrl: string | undefined
   isForceEnableSubtitleStroke: boolean
   isSubtitleRendererMounted: boolean
+  /** False keeps subtitles hidden regardless of the saved setting. */
+  isSubtitleEnabled?: boolean
   lifecycleMode: PlaybackLifecycleMode
   lifecycleState: HlsLifecycleState
 }
@@ -26,11 +28,12 @@ export function usePlaybackSubtitles({
   effectiveMediaUrl,
   isForceEnableSubtitleStroke,
   isSubtitleRendererMounted,
+  isSubtitleEnabled = true,
   lifecycleMode,
   lifecycleState,
 }: PlaybackSubtitlesInput) {
   const [subtitleSetting, setSubtitleSetting] = useState(() =>
-    readVideoPlayerSetting(getVideoPlayerStorage()),
+    isSubtitleEnabled ? readVideoPlayerSetting(getVideoPlayerStorage()) : { isShowSubtitle: false },
   )
   const subtitleSettingRef = useRef(subtitleSetting)
   const [subtitleAdapterState, setSubtitleAdapterState] = useState<SubtitleAdapterState>({

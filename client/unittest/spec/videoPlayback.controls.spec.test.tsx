@@ -229,7 +229,7 @@ describe('Video playback requirement 4: shared player controls', () => {
     expect(screen.queryByRole('button', { name: '字幕' })).not.toBeInTheDocument()
   })
 
-  it('[AC 4.2] [AC 4.12] shows the subtitle button for direct playback once a native text track becomes available', async () => {
+  it('[AC 4.2] [AC 4.12] shows no subtitle button and hides the subtitle for direct playback even with a native text track', async () => {
     // The subtitle-availability effect subscribes to video.textTracks as soon as the media
     // element mounts, so the fake TextTrackList must already be in place via the prototype
     // getter before render -- assigning it to the video instance afterwards would leave the
@@ -250,6 +250,8 @@ describe('Video playback requirement 4: shared player controls', () => {
       get: () => trackList,
     })
 
+    localStorage.setItem('VideoPlayerSetting', JSON.stringify({ isShowSubtitle: true }))
+
     try {
       const { player } = await renderReadyDirectPlayer()
 
@@ -266,7 +268,8 @@ describe('Video playback requirement 4: shared player controls', () => {
       })
 
       expect(player).toHaveAttribute('data-subtitle-adapter-kind', 'native-text-track')
-      expect(screen.getByRole('button', { name: '字幕' })).toBeInTheDocument()
+      expect(track.mode).not.toBe('showing')
+      expect(screen.queryByRole('button', { name: '字幕' })).not.toBeInTheDocument()
     } finally {
       if (originalDescriptor !== undefined) {
         Object.defineProperty(HTMLMediaElement.prototype, 'textTracks', originalDescriptor)

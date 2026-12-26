@@ -47,6 +47,9 @@ test.afterAll(async () => {
   await new Promise<void>((resolve) => streamServer?.close(() => resolve()))
 })
 
+// player が字幕を無効にしている間（PlaybackShell.tsx の IS_SUBTITLE_ENABLED）は流さない。
+test.skip(true, 'player が字幕を無効にしている')
+
 test.beforeEach(async ({ page, browserName }) => {
   test.skip(browserName !== 'chromium', 'H.264・AAC を MSE で decode する Chromium だけで流す')
   await installAppShellApiMocks(page)

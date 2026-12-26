@@ -67,7 +67,7 @@ describe('On Air card and ProgramDialog actions', () => {
     }
   })
 
-  it('[AC 3.18] [AC 4.1] mounts live HLS subtitle renderer contract with restored visibility and stroke setting', async () => {
+  it('[AC 3.18] [AC 4.1] mounts the live HLS subtitle renderer with the stroke setting but keeps subtitles hidden even when saved as visible', async () => {
     localStorage.setItem('VideoPlayerSetting', JSON.stringify({ isShowSubtitle: true }))
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = String(input)
@@ -108,7 +108,8 @@ describe('On Air card and ProgramDialog actions', () => {
     })
     fireEvent.mouseMove(player)
     expect(player).toHaveAttribute('data-subtitle-stroke-enabled', 'false')
-    expect(player).toHaveAttribute('data-subtitle-visible', 'true')
+    expect(player).toHaveAttribute('data-subtitle-visible', 'false')
+    expect(screen.queryByRole('button', { name: '字幕' })).not.toBeInTheDocument()
   })
 
   it('[AC 3.18] shows live HLS start failure in snackbar and player without leaking endpoint details', async () => {

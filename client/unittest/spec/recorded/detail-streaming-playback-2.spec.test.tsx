@@ -95,7 +95,7 @@ describe('Recorded detail Task 3 route, data, and actions', () => {
     }
   })
 
-  it('[AC frontend-video-playback 5.5] restores HLS subtitle setting, saves toggle state, and keeps play failures log-only', async () => {
+  it('[AC frontend-video-playback 5.5] mounts the HLS subtitle renderer without showing subtitles or their button, and keeps play failures log-only', async () => {
     const recordedRepository = createRecordedRepository()
     const playFailure = new Error('synthetic play failure')
     const playSpy = vi.spyOn(HTMLMediaElement.prototype, 'play').mockRejectedValue(playFailure)
@@ -155,21 +155,12 @@ describe('Recorded detail Task 3 route, data, and actions', () => {
       expect(screen.queryByTestId('playback-loading-indicator')).not.toBeInTheDocument()
       expect(player).toHaveAttribute('data-subtitle-adapter-kind', 'aribb24')
       expect(player).toHaveAttribute('data-subtitle-renderer-mounted', 'true')
-      expect(screen.getByRole('button', { name: '字幕' })).toHaveAttribute(
-        'data-subtitle-enabled',
-        'true',
-      )
     })
     expect(player).toHaveAttribute('data-subtitle-stroke-enabled', 'false')
-    expect(player).toHaveAttribute('data-subtitle-visible', 'true')
+    expect(player).toHaveAttribute('data-subtitle-visible', 'false')
+    expect(screen.queryByRole('button', { name: '字幕' })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'ピクチャーインピクチャー' })).toBeVisible()
     expect(screen.queryByTestId('playback-media-error-overlay')).not.toBeInTheDocument()
-
-    fireEvent.click(screen.getByRole('button', { name: '字幕' }))
-    expect(JSON.parse(localStorage.getItem('VideoPlayerSetting') ?? '{}')).toStrictEqual({
-      isShowSubtitle: false,
-    })
-    expect(player).toHaveAttribute('data-subtitle-visible', 'false')
 
     fireEvent.click(
       within(screen.getByTestId('playback-center-controls')).getByRole('button', {

@@ -31,6 +31,9 @@ export {
   type PlaybackRouteShellProps,
 } from './PlaybackRouteShell'
 
+/** The player offers no subtitle button and never shows subtitles (requirements.md 12). */
+const IS_SUBTITLE_ENABLED = false
+
 export interface PlaybackPlayerContainerProps {
   kind: string
   sourceKind?: string
@@ -129,6 +132,7 @@ export function PlaybackPlayerContainer({
     effectiveMediaUrl,
     isForceEnableSubtitleStroke,
     isSubtitleRendererMounted,
+    isSubtitleEnabled: IS_SUBTITLE_ENABLED,
     lifecycleMode,
     lifecycleState: lifecycleSnapshot.state,
   })
@@ -165,7 +169,7 @@ export function PlaybackPlayerContainer({
         isMobilePlatform,
         canLockOrientation: fullscreen.canLockOrientation,
         isPictureInPictureEnabled: fullscreen.isPictureInPictureEnabled,
-        hasSubtitleTrack: subtitleContract.hasSubtitleTrack,
+        hasSubtitleTrack: IS_SUBTITLE_ENABLED && subtitleContract.hasSubtitleTrack,
       }),
     [
       fullscreen.canLockOrientation,

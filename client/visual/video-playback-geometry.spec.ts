@@ -304,6 +304,8 @@ test.describe('Chromium visual screenshots', () => {
   test('captures subtitle controls without overlapping player overlays', async ({
     page,
   }, testInfo) => {
+    // IS_SUBTITLE_ENABLED in PlaybackShell.tsx
+    test.skip(true, 'the player keeps subtitles disabled')
     if (testInfo.project.name !== 'Desktop Chromium') {
       return
     }

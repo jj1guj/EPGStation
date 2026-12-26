@@ -26,7 +26,7 @@ test('rejects a live watch channel that is not a finite integer', async ({ page 
   expect(requestLog.apiPaths.some((path) => path.includes('/videos/'))).toBe(false)
 })
 
-test('starts HLS playback, resolves readiness, and exposes subtitle controls', async ({
+test('starts HLS playback, resolves readiness, and keeps subtitles hidden', async ({
   page,
 }, testInfo) => {
   await page.addInitScript(() => {
@@ -47,16 +47,12 @@ test('starts HLS playback, resolves readiness, and exposes subtitle controls', a
     `./streamfiles/stream${SYNTHETIC_HLS_STREAM_ID}.m3u8`,
   )
   await expect(player).toHaveAttribute('data-subtitle-renderer-mounted', 'true')
-  await expect(player).toHaveAttribute('data-subtitle-visible', 'true')
+  await expect(player).toHaveAttribute('data-subtitle-visible', 'false')
   await player.hover()
   if (!testInfo.project.name.startsWith('Desktop ')) {
     return
   }
-  await expect(page.getByRole('button', { name: '字幕' })).toBeVisible()
-
-  await page.getByRole('button', { name: '字幕' }).click()
-
-  await expect(player).toHaveAttribute('data-subtitle-visible', 'false')
+  await expect(page.getByRole('button', { name: '字幕' })).toHaveCount(0)
 })
 
 test('reports controlled HLS start failure without leaking endpoint details', async ({ page }) => {

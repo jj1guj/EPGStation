@@ -62,18 +62,6 @@ async function findSeekControl(player: HTMLElement): Promise<HTMLElement> {
   return seek
 }
 
-async function findControlButton(player: HTMLElement, name: string): Promise<HTMLElement> {
-  vi.useFakeTimers()
-  fireEvent.pointerMove(player)
-  await act(async () => {
-    await vi.advanceTimersByTimeAsync(0)
-  })
-  const button = screen.getByRole('button', { name })
-  vi.useRealTimers()
-
-  return button
-}
-
 describe('Video playback requirement 5: recorded streaming parity', () => {
   let media: ReturnType<typeof stubMediaPlayback>
 
@@ -229,7 +217,7 @@ describe('Video playback requirement 5: recorded streaming parity', () => {
     })
   })
 
-  it('[AC 5.5] mounts the ARIB subtitle renderer for recorded HLS with the saved visibility and stroke setting', async () => {
+  it('[AC 5.5] mounts the ARIB subtitle renderer for recorded HLS with the stroke setting', async () => {
     localStorage.setItem('VideoPlayerSetting', JSON.stringify({ isShowSubtitle: true }))
     // Enabled before render(): the readiness poll's setInterval is created during the initial
     // mount, so fake timers must already be active to control it below.
@@ -257,11 +245,12 @@ describe('Video playback requirement 5: recorded streaming parity', () => {
       expect(player).toHaveAttribute('data-subtitle-renderer-mounted', 'true')
     })
     expect(player).toHaveAttribute('data-subtitle-renderer-kind', 'aribb24')
-    expect(player).toHaveAttribute('data-subtitle-visible', 'true')
+    expect(player).toHaveAttribute('data-subtitle-visible', 'false')
     expect(player).toHaveAttribute('data-subtitle-stroke-enabled', 'false')
   })
 
-  it('[AC 4.4] [AC 5.5] toggles and persists VideoPlayerSetting.isShowSubtitle from the subtitle button', async () => {
+  it('[AC 4.12] [AC 5.5] shows neither the subtitle button nor subtitles for recorded HLS and leaves the saved setting alone', async () => {
+    localStorage.setItem('VideoPlayerSetting', JSON.stringify({ isShowSubtitle: true }))
     // Enabled before render(): the readiness poll's setInterval is created during the initial
     // mount, so fake timers must already be active to control it below.
     vi.useFakeTimers()
@@ -286,12 +275,8 @@ describe('Video playback requirement 5: recorded streaming parity', () => {
       expect(player).toHaveAttribute('data-controls-visible', 'true')
     })
 
-    const button = await findControlButton(player, '字幕')
-    expect(button).toHaveAttribute('data-subtitle-enabled', 'false')
-    fireEvent.click(button)
-
-    expect(await findControlButton(player, '字幕')).toHaveAttribute('data-subtitle-enabled', 'true')
-    expect(player).toHaveAttribute('data-subtitle-visible', 'true')
+    expect(screen.queryByRole('button', { name: '字幕' })).not.toBeInTheDocument()
+    expect(player).toHaveAttribute('data-subtitle-visible', 'false')
     expect(JSON.parse(localStorage.getItem('VideoPlayerSetting') ?? '{}')).toEqual({
       isShowSubtitle: true,
     })
