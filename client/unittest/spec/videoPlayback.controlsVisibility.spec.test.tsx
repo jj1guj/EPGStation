@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   ANDROID_USER_AGENT,
   defineNavigatorForTest,
+  IOS_SAFARI_USER_AGENT,
   findPlayer,
   getVideo,
   readyVideo,
@@ -254,5 +255,70 @@ describe('Video playback requirement 4: control visibility, gestures and shortcu
     )
 
     expect(fallbackRule?.groups?.rule).toContain('height: var(--app-viewport-height, 100vh);')
+  })
+
+  it('[AC 4.6e] marks the player for landscape rotation only while fullscreen on iPhone', async () => {
+    restoreNavigator = defineNavigatorForTest({
+      userAgent: IOS_SAFARI_USER_AGENT,
+      platform: 'iPhone',
+      maxTouchPoints: 5,
+    })
+
+    renderPlayback({ hash: RECORDED_DIRECT })
+    const player = await findPlayer()
+    readyVideo()
+    await waitFor(() => {
+      expect(player).toHaveAttribute('data-controls-visible', 'true')
+    })
+    expect(player).toHaveAttribute('data-force-landscape', 'false')
+
+    fireEvent.click(screen.getByRole('button', { name: 'フルスクリーン' }))
+    expect(player).toHaveAttribute('data-fullscreen-state', 'fullscreen')
+    expect(player).toHaveAttribute('data-fullscreen-fallback', 'true')
+    expect(player).toHaveAttribute('data-force-landscape', 'true')
+
+    fireEvent.click(screen.getByRole('button', { name: 'フルスクリーン終了' }))
+    expect(player).toHaveAttribute('data-fullscreen-state', 'inline')
+    expect(player).toHaveAttribute('data-force-landscape', 'false')
+  })
+
+  it('[AC 4.6e] does not mark the player for landscape rotation while fullscreen on a desktop browser', async () => {
+    const { player } = await renderReadyDirectPlayer()
+
+    fireEvent.click(screen.getByRole('button', { name: 'フルスクリーン' }))
+
+    expect(player).toHaveAttribute('data-fullscreen-state', 'fullscreen')
+    expect(player).toHaveAttribute('data-force-landscape', 'false')
+  })
+
+  it('[AC 4.6e] rotates the marked player 90deg clockwise into a landscape-sized box only while the viewport is portrait', () => {
+    // The rotation itself is layout geometry jsdom cannot compute, so the rule is checked as
+    // written: a landscape-sized box (viewport height x viewport width) anchored at the top-left
+    // corner, rotated clockwise about that corner and shifted back into the viewport, inside a
+    // portrait-only media query so a landscape viewport is never rotated.
+    const css = readFileSync('src/features/video/playback/PlaybackPage.module.css', 'utf8')
+    const portraitBlock = css.match(
+      /@media \(orientation: portrait\)\s*\{\s*\.playerContainer\[data-force-landscape='true'\]\s*\{(?<rule>[^}]*)\}/,
+    )
+    const rule = portraitBlock?.groups?.rule
+
+    expect(rule).toContain('position: fixed;')
+    expect(rule).toContain('top: 0;')
+    expect(rule).toContain('left: 0;')
+    expect(rule).toContain('width: var(--app-viewport-height, 100vh);')
+    expect(rule).toContain('height: 100vw;')
+    expect(rule).toContain('transform-origin: top left;')
+    expect(rule).toContain('transform: rotate(90deg) translateY(-100%);')
+    expect(css).not.toMatch(/(^|\})\s*\.playerContainer\[data-force-landscape='true'\]\s*\{/)
+  })
+
+  it('[AC 4.6e] keeps the rotated controls clear of the device edges that hold system gestures', () => {
+    const css = readFileSync('src/features/video/playback/PlaybackPage.module.css', 'utf8')
+    expect(css).toMatch(
+      /\.playerContainer\[data-force-landscape='true'\] \.bottomControls\s*\{\s*padding: 0 60px 0 24px;/,
+    )
+    expect(css).toMatch(
+      /\.playerContainer\[data-force-landscape='true'\] \.speedControls\s*\{\s*right: 60px;/,
+    )
   })
 })

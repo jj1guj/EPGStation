@@ -364,11 +364,13 @@ describe('usePlaybackFullscreen toggle/exit contract', () => {
     expect(result.current.isFullscreenFallback).toBe(false)
   })
 
-  it('[AC 4.6b] on iPhone, uses video.webkitEnterFullscreen() without ever calling the container requestFullscreen(), even though it exists and would resolve', async () => {
+  it('[AC 4.6b] on iPhone, enters the CSS-only fullscreen state without calling the container requestFullscreen() or video.webkitEnterFullscreen(), even though both exist', async () => {
     // Confirmed on an iOS 26.5 simulator: Element.requestFullscreen() on the container resolves
     // and sets document.fullscreenElement on iPhone Safari, but the composited visual result
     // never actually expands past the element's pre-fullscreen box -- a resolved promise gives
-    // no signal of this, so iPhone must not attempt the container path at all.
+    // no signal of this, so iPhone must not attempt the container path at all. Apple's native
+    // video fullscreen stays portrait while the device's rotation lock is on, so iPhone does not
+    // use it either; the CSS-only fallback is rotated to landscape instead (AC 4.6e).
     setNavigatorPlatform({ maxTouchPoints: 5, platform: 'iPhone', userAgent: IPHONE_USER_AGENT })
     const player = document.createElement('div')
     const requestFullscreen = vi.fn(async () => undefined)
@@ -391,35 +393,43 @@ describe('usePlaybackFullscreen toggle/exit contract', () => {
     })
 
     expect(requestFullscreen).not.toHaveBeenCalled()
-    expect(webkitEnterFullscreen).toHaveBeenCalled()
-    expect(result.current.isFullscreenFallback).toBe(false)
-  })
-
-  it('[AC 4.6] on iPhone, falls back to the CSS-only fullscreen state when the video has no webkitEnterFullscreen() either, without ever calling the container requestFullscreen()', () => {
-    // Both the container path (iPhone Safari's composited fullscreen bug) and the native video
-    // path (no webkitEnterFullscreen on this element) are unavailable here, so
-    // enterNativeVideoFullscreen() returns false and toggleFullscreen() must land on the
-    // CSS-only fallback -- the same fallback used when requestFullscreen() itself is missing.
-    setNavigatorPlatform({ maxTouchPoints: 5, platform: 'iPhone', userAgent: IPHONE_USER_AGENT })
-    const player = document.createElement('div')
-    const requestFullscreen = vi.fn(async () => undefined)
-    Object.defineProperty(player, 'requestFullscreen', {
-      configurable: true,
-      value: requestFullscreen,
-    })
-    // No webkitEnterFullscreen on the video: native video fullscreen is unavailable too.
-    const video = document.createElement('video')
-    const playerRef = ref<HTMLElement | null>(player)
-    const videoRef = ref<HTMLVideoElement | null>(video)
-    const { result } = renderHook(() => usePlaybackFullscreen({ playerRef, videoRef }))
-
-    act(() => {
-      result.current.toggleFullscreen()
-    })
-
-    expect(requestFullscreen).not.toHaveBeenCalled()
+    expect(webkitEnterFullscreen).not.toHaveBeenCalled()
     expect(result.current.isFullscreen).toBe(true)
     expect(result.current.isFullscreenFallback).toBe(true)
+  })
+
+  it('[AC 4.6e] reports forcesLandscapeInPortrait on iPhone and iPad, and not on other platforms', () => {
+    const playerRef = ref<HTMLElement | null>(document.createElement('div'))
+    const videoRef = ref<HTMLVideoElement | null>(document.createElement('video'))
+
+    setNavigatorPlatform({ maxTouchPoints: 5, platform: 'iPhone', userAgent: IPHONE_USER_AGENT })
+    const iPhone = renderHook(() => usePlaybackFullscreen({ playerRef, videoRef }))
+    expect(iPhone.result.current.forcesLandscapeInPortrait).toBe(true)
+
+    setNavigatorPlatform({ maxTouchPoints: 5, platform: 'iPad', userAgent: IPAD_USER_AGENT })
+    const iPad = renderHook(() => usePlaybackFullscreen({ playerRef, videoRef }))
+    expect(iPad.result.current.forcesLandscapeInPortrait).toBe(true)
+
+    // iPadOS Safari's desktop-class "Macintosh" user agent with touch points is still an iPad.
+    setNavigatorPlatform({
+      maxTouchPoints: 5,
+      platform: 'MacIntel',
+      userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)',
+    })
+    const iPadDesktopUa = renderHook(() => usePlaybackFullscreen({ playerRef, videoRef }))
+    expect(iPadDesktopUa.result.current.forcesLandscapeInPortrait).toBe(true)
+
+    setNavigatorPlatform({ maxTouchPoints: 0, platform: 'Win32', userAgent: DESKTOP_USER_AGENT })
+    const desktop = renderHook(() => usePlaybackFullscreen({ playerRef, videoRef }))
+    expect(desktop.result.current.forcesLandscapeInPortrait).toBe(false)
+
+    setNavigatorPlatform({
+      maxTouchPoints: 0,
+      platform: 'MacIntel',
+      userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)',
+    })
+    const mac = renderHook(() => usePlaybackFullscreen({ playerRef, videoRef }))
+    expect(mac.result.current.forcesLandscapeInPortrait).toBe(false)
   })
 
   it('[AC 4.6] on iPad, still uses the container requestFullscreen() (iPad Safari fullscreen is not affected)', async () => {

@@ -211,6 +211,7 @@ export function PlaybackPlayerContainer({
       data-controls-visible={String(controls.controlsVisible && !areControlsBlocked)}
       data-cursor-hidden={String(controls.isCursorHidden)}
       data-fullscreen-fallback={String(fullscreen.isFullscreenFallback)}
+      data-force-landscape={String(fullscreen.isFullscreen && fullscreen.forcesLandscapeInPortrait)}
       data-fullscreen-state={fullscreen.isFullscreen ? 'fullscreen' : 'inline'}
       data-playback-kind={kind}
       data-playback-lifecycle-mode={lifecycleMode}

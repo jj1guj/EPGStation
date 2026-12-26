@@ -52,6 +52,31 @@
   z-index: 1300;
 }
 
+/*
+ * iOS / iPadOS: fullscreen in landscape even while the device's rotation lock keeps the viewport
+ * portrait (usePlaybackFullscreen.ts, forcesLandscapeInPortrait; iOS Safari has no
+ * screen.orientation.lock()). The container is laid out landscape-sized (viewport height x
+ * viewport width) and rotated 90deg clockwise about its top-left corner, then shifted back into
+ * the viewport, so the picture is upright when the device is turned with its left side down --
+ * the same direction YouTube uses. Once the viewport itself is landscape (rotation lock off and
+ * the device turned), the media query no longer matches and nothing is rotated.
+ */
+@media (orientation: portrait) {
+  .playerContainer[data-force-landscape='true'] {
+    bottom: auto;
+    height: 100vw;
+    left: 0;
+    max-width: none;
+    position: fixed;
+    right: auto;
+    top: 0;
+    transform: rotate(90deg) translateY(-100%);
+    transform-origin: top left;
+    width: var(--app-viewport-height, 100vh);
+    z-index: 1300;
+  }
+}
+
 .mediaElement {
   height: 100%;
   object-fit: contain;
@@ -511,4 +536,18 @@
 
 :global([data-theme-mode='dark']) .infoCardDescription {
   color: var(--mui-palette-text-secondary, rgb(255 255 255 / 70%));
+}
+
+/*
+ * While rotated (forcesLandscapeInPortrait), the container's right end is the device's bottom edge,
+ * where iOS starts its go-home / app-switcher gesture, and its left end is the device's top edge.
+ */
+@media (orientation: portrait) {
+  .playerContainer[data-force-landscape='true'] .bottomControls {
+    padding: 0 60px 0 24px;
+  }
+
+  .playerContainer[data-force-landscape='true'] .speedControls {
+    right: 60px;
+  }
 }

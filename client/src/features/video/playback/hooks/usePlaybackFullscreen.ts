@@ -1,5 +1,5 @@
 import type { MutableRefObject } from 'react'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { syncViewportHeightVariable } from '@/app/hooks/useFixedShellViewport'
 import {
   detectOrientationLockSupport,
@@ -24,10 +24,12 @@ export interface PlaybackFullscreenInput {
 // composited visual result never actually expands past the element's pre-fullscreen box (still
 // true after forcing 100vw/100vh with `!important`, so this is not a fixable CSS sizing gap).
 // A resolved promise gives no signal of this failure, so iPhone must skip the container path
-// entirely and go straight to HTMLVideoElement.webkitEnterFullscreen() (native video
-// fullscreen), which is the only thing that actually works there. iPad Safari's container
+// entirely. It goes straight to the CSS-only fallback rather than
+// HTMLVideoElement.webkitEnterFullscreen() (native video fullscreen): Apple's native player stays
+// portrait while the device's rotation lock is on, whereas the CSS fallback can be rotated to
+// landscape (see forcesLandscapeInPortrait). iPad Safari's container
 // fullscreen is unaffected, so this is gated on detectIPhonePlatform(), not detectMobilePlatform
-// (which also matches iPad). webkitEnterFullscreen is also kept as a fallback for any other
+// (which also matches iPad). webkitEnterFullscreen is kept as a fallback for any other
 // browser whose container requestFullscreen is missing entirely (typeof check, "truly cannot
 // work" via container) -- except on iPad (requirements.md 6c), which never takes this
 // webkitEnterFullscreen() fallback even when container.requestFullscreen is missing entirely.
@@ -64,6 +66,16 @@ export function usePlaybackFullscreen({
   const [isFullscreenFallback, setIsFullscreenFallback] = useState(false)
   const [canLockOrientation, setCanLockOrientation] = useState(detectOrientationLockSupport)
   const [isPictureInPictureEnabled, setIsPictureInPictureEnabled] = useState(false)
+  // iOS / iPadOS Safari has no screen.orientation.lock() (not even in a standalone PWA), so the
+  // platform can never be asked to rotate to landscape for fullscreen, and with the device's
+  // rotation lock on, fullscreen otherwise stays portrait. On these platforms the player
+  // container is rotated 90deg with CSS instead whenever fullscreen is entered while the viewport
+  // is portrait (PlaybackPage.module.css, `[data-force-landscape='true']`), the way YouTube shows
+  // fullscreen in landscape regardless of the rotation lock.
+  const forcesLandscapeInPortrait = useMemo(
+    () => detectIPhonePlatform() || detectIPadPlatform(),
+    [],
+  )
 
   // Refs must not be read during render (react-hooks/refs), so the initial Picture-in-Picture
   // support check runs here instead of inline during render. This alone is not sufficient on
@@ -136,10 +148,13 @@ export function usePlaybackFullscreen({
     }
 
     if (detectIPhonePlatform()) {
-      if (!enterNativeVideoFullscreen()) {
-        setIsFullscreen(true)
-        setIsFullscreenFallback(true)
-      }
+      // iPhone goes straight to the CSS-only fallback: the container requestFullscreen() does not
+      // visually work there (see above), and Apple's native video fullscreen
+      // (webkitEnterFullscreen) cannot be rotated to landscape while the device's rotation lock
+      // is on. The CSS fallback keeps the app's own controls and is rotated to landscape by CSS
+      // (forcesLandscapeInPortrait).
+      setIsFullscreen(true)
+      setIsFullscreenFallback(true)
       return
     }
 
@@ -226,6 +241,7 @@ export function usePlaybackFullscreen({
   return {
     isFullscreen,
     isFullscreenFallback,
+    forcesLandscapeInPortrait,
     canLockOrientation,
     isPictureInPictureEnabled,
     toggleFullscreen,
