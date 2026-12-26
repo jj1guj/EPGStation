@@ -113,7 +113,7 @@
 
 #### 受け入れ条件
 
-1. default settings object を作成するとき、EPGStation フロントエンドは Android/iOS 以外では `isPreferredPlayingOnWeb=true`、Android/iOS では `isPreferredPlayingOnWeb=false` を設定する。
+1. default settings object を作成するとき、EPGStation フロントエンドは iOS / Android を含むすべての環境で `isPreferredPlayingOnWeb=true` を設定する。保存済みの `isPreferredPlayingOnWeb` は `false` を含めて保持する。
 2. default settings object を作成するとき、EPGStation フロントエンドは `shouldUseRecordedViewURLScheme=true` を設定する。
 3. default settings object を作成するとき、EPGStation フロントエンドは `recordedViewURLScheme=null` を設定する。
 4. default settings object を作成するとき、EPGStation フロントエンドは `shouldUseRecordedDownloadURLScheme=true` を設定する。

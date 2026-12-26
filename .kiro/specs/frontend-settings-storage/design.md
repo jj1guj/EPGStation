@@ -236,7 +236,7 @@ interface SettingsLoadResult {
 | `recordingLength` | number | `24` | UI 許容範囲は 1-100。missing field のみ default で補完し、既存 field の範囲外/非整数は保持する。 |
 | `recordedLength` | number | `24` | UI 許容範囲は 1-100。missing field のみ default で補完し、既存 field の範囲外/非整数は保持する。 |
 | `isShowTableMode` | boolean | `false` | Recorded list display。 |
-| `isPreferredPlayingOnWeb` | boolean | desktop: `true`, Android/iOS: `false` | platform-dependent recorded playback default。 |
+| `isPreferredPlayingOnWeb` | boolean | `true` | encoded file を画面内の player で再生する recorded playback default。platform に依存しない。 |
 | `isShowDropInfoInsteadOfDescription` | boolean | `false` | Recorded card display。 |
 | `deleteRecordedDefaultValue` | boolean | `false` | Recorded delete dialog initial checkbox。 |
 | `shouldUseRecordedViewURLScheme` | boolean | `true` | external view scheme enable。 |

@@ -97,11 +97,11 @@ describe('SettingsStorageRepository implementation edges', () => {
 
     expect(factory.create({ isIOS: true, isAndroid: false })).toMatchObject({
       guideMode: 'all',
-      isPreferredPlayingOnWeb: false,
+      isPreferredPlayingOnWeb: true,
     })
     expect(factory.create({ isIOS: false, isAndroid: true })).toMatchObject({
       guideMode: 'sequential',
-      isPreferredPlayingOnWeb: false,
+      isPreferredPlayingOnWeb: true,
     })
     expect(factory.create({ isIOS: false, isAndroid: false })).toMatchObject({
       guideMode: 'sequential',

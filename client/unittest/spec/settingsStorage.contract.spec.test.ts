@@ -133,11 +133,11 @@ describe('Requirements 3.1-8.9 default settings consumer contract', () => {
 
     expect(result.value).toMatchObject({
       guideMode: 'all',
-      isPreferredPlayingOnWeb: false,
+      isPreferredPlayingOnWeb: true,
     })
     expect(JSON.parse(localStorage.getItem('settings') ?? '{}')).toMatchObject({
       guideMode: 'all',
-      isPreferredPlayingOnWeb: false,
+      isPreferredPlayingOnWeb: true,
     })
   })
 
@@ -159,11 +159,24 @@ describe('Requirements 3.1-8.9 default settings consumer contract', () => {
     expect(result.value).toMatchObject({
       isEnablePWA: false,
       guideMode: 'minimum',
-      isPreferredPlayingOnWeb: false,
+      isPreferredPlayingOnWeb: true,
     })
     expect(JSON.parse(localStorage.getItem('settings') ?? '{}')).toMatchObject({
       isEnablePWA: false,
       guideMode: 'minimum',
+      isPreferredPlayingOnWeb: true,
+    })
+  })
+
+  it('[AC 7.1] keeps a saved isPreferredPlayingOnWeb=false on iOS', () => {
+    localStorage.setItem('settings', JSON.stringify({ isPreferredPlayingOnWeb: false }))
+    const repository = new SettingsStorageRepository(localStorage, new DefaultSettingsFactory(), {
+      isIOS: true,
+      isAndroid: false,
+    })
+
+    expect(repository.load().value.isPreferredPlayingOnWeb).toBe(false)
+    expect(JSON.parse(localStorage.getItem('settings') ?? '{}')).toMatchObject({
       isPreferredPlayingOnWeb: false,
     })
   })

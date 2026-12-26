@@ -21,7 +21,7 @@ export class DefaultSettingsFactory {
       recordingLength: 24,
       recordedLength: 24,
       isShowTableMode: false,
-      isPreferredPlayingOnWeb: input.isIOS === true || input.isAndroid === true ? false : true,
+      isPreferredPlayingOnWeb: true,
       isShowDropInfoInsteadOfDescription: false,
       deleteRecordedDefaultValue: false,
       shouldUseRecordedViewURLScheme: true,

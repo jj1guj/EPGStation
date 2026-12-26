@@ -8,7 +8,7 @@
 
 - [x] 2. default settings と platform-dependent contract を実装する
   - default settings object に全般、放映中、Guide、list page size、Recorded playback、Search/Rule/Video の default field を定義する。
-  - iOS/Android/その他 platform による `guideMode` と `isPreferredPlayingOnWeb` の default 差分を deterministic input で生成できる。
+  - iOS とその他 platform による `guideMode` の default 差分と、platform に依存しない `isPreferredPlayingOnWeb` の default を deterministic input で生成できる。
   - UI 許容値は Settings 画面の consumer contract として公開し、storage load 時の既存範囲外値は自動補正しない。
   - _Requirements: 3.1, 3.2, 3.3, 3.4, 3.5, 3.6, 3.7, 3.8, 4.1, 4.2, 4.3, 4.4, 4.5, 4.6, 4.7, 4.8, 5.1, 5.2, 5.3, 5.4, 5.5, 5.6, 5.7, 5.8, 5.9, 5.10, 5.11, 5.12, 6.1, 6.2, 6.3, 6.4, 6.5, 6.6, 6.7, 7.1, 7.2, 7.3, 7.4, 7.5, 7.6, 7.7, 7.8, 8.1, 8.2, 8.3, 8.4, 8.5, 8.6, 8.7, 8.8, 8.9_
 
