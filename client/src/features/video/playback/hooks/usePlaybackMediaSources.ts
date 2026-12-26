@@ -99,4 +99,6 @@ export function usePlaybackMediaSources({
       mpegtsPlayerRef.current = null
     }
   }, [effectiveMediaUrl, subtitleAdapterRef, usesMpegtsMediaSource, videoRef])
+
+  return { hlsPlayerRef }
 }

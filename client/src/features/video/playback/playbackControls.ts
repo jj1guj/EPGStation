@@ -1,13 +1,17 @@
+import { resolveLiveDelay, type LiveSeekWindow } from './playbackLiveWindow'
+
 export interface PlaybackControlVisibilityInput {
   duration: number
   currentTime?: number
   /**
    * True while the stream being played is live (any live stream type). Live playback never
-   * exposes fast seek / speed controls or an enabled seek bar, even if the media element reports
-   * a finite, positive `duration` (browsers are not guaranteed to keep a live stream's reported
-   * duration at `0`/`Infinity`).
+   * exposes speed controls, and exposes seeking only through `liveWindow`, even if the media
+   * element reports a finite, positive `duration` (browsers are not guaranteed to keep a live
+   * stream's reported duration at `0`/`Infinity`).
    */
   isLive?: boolean
+  /** The rewind window of a live HLS stream; null or omitted when there is none. */
+  liveWindow?: LiveSeekWindow | null
   viewportWidth: number
   isMobilePlatform: boolean
   canLockOrientation: boolean
@@ -25,6 +29,7 @@ export interface PlaybackControlVisibility {
   showSubtitleButton: boolean
   showPictureInPictureButton: boolean
   showRotationButton: boolean
+  showLiveEdgeButton: boolean
   timeDisplay: string
 }
 
@@ -47,6 +52,7 @@ export function resolvePlaybackControlVisibility({
   duration,
   currentTime = 0,
   isLive = false,
+  liveWindow = null,
   viewportWidth,
   isMobilePlatform,
   canLockOrientation,
@@ -55,19 +61,26 @@ export function resolvePlaybackControlVisibility({
 }: PlaybackControlVisibilityInput): PlaybackControlVisibility {
   const hasKnownDuration = !isLive && Number.isFinite(duration) && duration > 0
   const isNarrowViewport = viewportWidth <= 420
+  const rewindWindow = isLive ? liveWindow : null
+  const canSeek = hasKnownDuration || rewindWindow !== null
+  const liveDelay = rewindWindow === null ? 0 : resolveLiveDelay(currentTime, rewindWindow)
+  const length =
+    rewindWindow === null ? duration : Math.round(rewindWindow.end - rewindWindow.start)
+  const position = rewindWindow === null ? currentTime : length - Math.round(liveDelay)
 
   return {
-    canSeek: hasKnownDuration,
+    canSeek,
     showSeekBar: true,
-    showFastSeekControls: hasKnownDuration,
+    showFastSeekControls: canSeek,
     showSpeedControls: hasKnownDuration && !isNarrowViewport,
     showBottomPlayButton: !isNarrowViewport,
     showVolumeSlider: !isMobilePlatform && !isNarrowViewport,
     showSubtitleButton: hasSubtitleTrack,
     showPictureInPictureButton: isPictureInPictureEnabled,
     showRotationButton: isMobilePlatform && canLockOrientation,
-    timeDisplay: hasKnownDuration
-      ? `${formatPlaybackTime(currentTime)}/${formatPlaybackTime(duration)}`
+    showLiveEdgeButton: liveDelay > 0,
+    timeDisplay: canSeek
+      ? `${formatPlaybackTime(position)}/${formatPlaybackTime(length)}`
       : '--:--/--:--',
   }
 }

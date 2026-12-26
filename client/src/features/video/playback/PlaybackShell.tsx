@@ -6,11 +6,13 @@ import {
   resolveVolumeControlIcon,
   resolveVolumeControlLabel,
 } from './playbackControls'
+import { resolveLiveDelay } from './playbackLiveWindow'
 import { resolveSubtitleRendererContract } from './playbackSettings'
 import type { PlaybackSubtitleAdapter } from './playbackSubtitle'
 import { detectMobilePlatform } from './platformDetection'
 import { PlaybackControlsOverlay } from './components/PlaybackControlsOverlay'
 import { PlaybackVideoElement } from './components/PlaybackVideoElement'
+import { useLiveSeekWindow } from './hooks/useLiveSeekWindow'
 import { usePlaybackControlsVisibility } from './hooks/usePlaybackControlsVisibility'
 import { usePlaybackFullscreen } from './hooks/usePlaybackFullscreen'
 import { usePlaybackLifecycle } from './hooks/usePlaybackLifecycle'
@@ -109,12 +111,17 @@ export function PlaybackPlayerContainer({
     isPausedRef: media.isPausedRef,
     isMobilePlatform,
   })
-  usePlaybackMediaSources({
+  const { hlsPlayerRef } = usePlaybackMediaSources({
     videoRef,
     subtitleAdapterRef,
     effectiveMediaUrl,
     usesHlsJsMediaSource: lifecycle.usesHlsJsMediaSource,
     usesMpegtsMediaSource: lifecycle.usesMpegtsMediaSource,
+  })
+  const liveWindow = useLiveSeekWindow({
+    enabled: kind === 'live' && lifecycleMode === 'hls-api' && effectiveMediaUrl !== undefined,
+    videoRef,
+    hlsPlayerRef,
   })
   const subtitles = usePlaybackSubtitles({
     videoRef,
@@ -153,6 +160,7 @@ export function PlaybackPlayerContainer({
         duration: media.effectiveDuration,
         currentTime: media.currentTime,
         isLive: kind === 'live',
+        liveWindow,
         viewportWidth,
         isMobilePlatform,
         canLockOrientation: fullscreen.canLockOrientation,
@@ -163,6 +171,7 @@ export function PlaybackPlayerContainer({
       fullscreen.canLockOrientation,
       fullscreen.isPictureInPictureEnabled,
       kind,
+      liveWindow,
       media.currentTime,
       media.effectiveDuration,
       isMobilePlatform,
@@ -180,6 +189,7 @@ export function PlaybackPlayerContainer({
     duration: media.duration,
     effectiveDuration: media.effectiveDuration,
     canSeek: controlVisibility.canSeek,
+    liveWindow,
     activeBaseSeekSeconds: lifecycle.activeBaseSeekSeconds,
     activePlaybackStartUrl: lifecycle.activePlaybackStartUrl,
     restartPlaybackAt: lifecycle.restartPlaybackAt,
@@ -273,7 +283,9 @@ export function PlaybackPlayerContainer({
           {lifecycleSnapshot.errorMessage}
         </div>
       )}
-      {controls.controlsVisible && !isPlayerLoading && !areControlsBlocked ? (
+      {(controls.controlsVisible || seek.pendingSeekTime !== null) &&
+      !isPlayerLoading &&
+      !areControlsBlocked ? (
         <PlaybackControlsOverlay
           controlVisibility={controlVisibility}
           subtitleContract={subtitleContract}
@@ -283,12 +295,18 @@ export function PlaybackPlayerContainer({
           volume={media.volume}
           volumeLabel={volumeLabel}
           volumeIcon={volumeIcon}
-          effectiveDuration={media.effectiveDuration}
-          currentTime={media.currentTime}
+          seekBarMin={liveWindow === null ? 0 : liveWindow.start - liveWindow.end}
+          seekBarMax={liveWindow === null ? media.effectiveDuration : 0}
+          seekBarValue={
+            liveWindow === null
+              ? media.currentTime
+              : -resolveLiveDelay(media.currentTime, liveWindow)
+          }
           pendingSeekTime={seek.pendingSeekTime}
           rangeSeekElementRef={seek.rangeSeekElementRef}
           onRotateScreen={fullscreen.rotateScreen}
           onSeekBy={seek.seekBy}
+          onSeekToLiveEdge={seek.seekToLiveEdge}
           onTogglePlay={media.togglePlay}
           onSetPlaybackRate={media.setVideoPlaybackRate}
           onPreviewSeekBarTime={seek.previewSeekBarTime}

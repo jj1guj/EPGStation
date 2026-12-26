@@ -1,4 +1,5 @@
 import type { RefObject } from 'react'
+import { useEffect } from 'react'
 import type { PlaybackControlVisibility } from '../playbackControls'
 import type { SubtitleRendererContract } from '../playbackSettings'
 import styles from '../PlaybackPage.module.css'
@@ -12,12 +13,14 @@ export interface PlaybackControlsOverlayProps {
   volume: number
   volumeLabel: string
   volumeIcon: string
-  effectiveDuration: number
-  currentTime: number
+  seekBarMin: number
+  seekBarMax: number
+  seekBarValue: number
   pendingSeekTime: number | null
   rangeSeekElementRef: RefObject<HTMLInputElement | null>
   onRotateScreen: () => void
   onSeekBy: (deltaSeconds: number) => void
+  onSeekToLiveEdge: () => void
   onTogglePlay: () => void
   onSetPlaybackRate: (nextRate: number) => void
   onPreviewSeekBarTime: (nextTime: number) => void
@@ -57,12 +60,14 @@ export function PlaybackControlsOverlay({
   volume,
   volumeLabel,
   volumeIcon,
-  effectiveDuration,
-  currentTime,
+  seekBarMin,
+  seekBarMax,
+  seekBarValue,
   pendingSeekTime,
   rangeSeekElementRef,
   onRotateScreen,
   onSeekBy,
+  onSeekToLiveEdge,
   onTogglePlay,
   onSetPlaybackRate,
   onPreviewSeekBarTime,
@@ -76,6 +81,9 @@ export function PlaybackControlsOverlay({
 }: PlaybackControlsOverlayProps) {
   const playPauseLabel = isPaused ? '再生' : '一時停止'
   const playPauseIcon = isPaused ? 'play' : 'pause'
+
+  // A drag cannot report its end once the seek bar is gone.
+  useEffect(() => onCancelSeekBarPreview, [onCancelSeekBarPreview])
 
   return (
     <>
@@ -143,8 +151,8 @@ export function PlaybackControlsOverlay({
         <input
           aria-label="シーク"
           disabled={!controlVisibility.canSeek}
-          max={effectiveDuration}
-          min={0}
+          max={seekBarMax}
+          min={seekBarMin}
           ref={rangeSeekElementRef}
           onChange={(event) => {
             onPreviewSeekBarTime(Number(event.currentTarget.value))
@@ -156,10 +164,12 @@ export function PlaybackControlsOverlay({
           onBlur={() => onCommitSeekBarTime()}
           onKeyUp={() => onCommitSeekBarTime()}
           onPointerCancel={onCancelSeekBarPreview}
+          onTouchCancel={onCancelSeekBarPreview}
           onPointerUp={() => onCommitSeekBarTime()}
           onTouchEnd={() => onCommitSeekBarTime()}
+          step={seekBarMax === 0 && seekBarMin < 0 ? 'any' : undefined}
           type="range"
-          value={pendingSeekTime ?? currentTime}
+          value={pendingSeekTime ?? seekBarValue}
         />
         <div className={styles.bottomControlsRow}>
           {controlVisibility.showBottomPlayButton ? (
@@ -190,6 +200,16 @@ export function PlaybackControlsOverlay({
           >
             {renderTimeDisplay(controlVisibility.timeDisplay)}
           </span>
+          {controlVisibility.showLiveEdgeButton ? (
+            <button
+              aria-label="最新に戻る"
+              className={styles.liveEdgeButton}
+              type="button"
+              onClick={onSeekToLiveEdge}
+            >
+              最新
+            </button>
+          ) : undefined}
           {controlVisibility.showSubtitleButton ? (
             <button
               data-subtitle-enabled={String(subtitleContract.isShowSubtitle)}

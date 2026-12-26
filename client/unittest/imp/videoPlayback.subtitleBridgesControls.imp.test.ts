@@ -148,6 +148,7 @@ describe('Video playback subtitle settings and shared controls', () => {
       showSubtitleButton: true,
       showPictureInPictureButton: true,
       showRotationButton: false,
+      showLiveEdgeButton: false,
       timeDisplay: '00:00/02:00',
     })
 
@@ -186,6 +187,7 @@ describe('Video playback subtitle settings and shared controls', () => {
       showSubtitleButton: true,
       showPictureInPictureButton: false,
       showRotationButton: true,
+      showLiveEdgeButton: false,
       timeDisplay: '--:--/--:--',
     })
 

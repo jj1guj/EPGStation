@@ -3,10 +3,12 @@ import { readFileSync } from 'node:fs'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   ANDROID_USER_AGENT,
+  createOnAirRepository,
   defineNavigatorForTest,
   IOS_SAFARI_USER_AGENT,
   findPlayer,
   getVideo,
+  mockHlsFetch,
   readyVideo,
   renderPlayback,
   setVideoCurrentTime,
@@ -320,5 +322,121 @@ describe('Video playback requirement 4: control visibility, gestures and shortcu
     expect(css).toMatch(
       /\.playerContainer\[data-force-landscape='true'\] \.speedControls\s*\{\s*right: 60px;/,
     )
+  })
+
+  async function renderLiveHlsWithWindow() {
+    vi.useFakeTimers()
+    mockHlsFetch({ streamId: 91 })
+    renderPlayback({
+      hash: '/#/onair/watch?type=hls&channel=10&mode=0',
+      onAirRepository: createOnAirRepository(),
+    })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1000)
+    })
+    const video = getVideo()
+    readyVideo(video)
+    Object.defineProperty(video, 'seekable', {
+      configurable: true,
+      value: { length: 1, start: () => 101, end: () => 142 },
+    })
+    setVideoCurrentTime(video, 142)
+
+    return video
+  }
+
+  const seekBarValue = () => Number((screen.getByLabelText('シーク') as HTMLInputElement).value)
+
+  it('[AC 4.10b] returns the seek bar to the live edge even when a drag never reported its end', async () => {
+    const video = await renderLiveHlsWithWindow()
+    setVideoCurrentTime(video, 122)
+    fireEvent.input(screen.getByLabelText('シーク'), { target: { value: '-20' } })
+    expect(seekBarValue()).toBe(-20)
+
+    fireEvent.click(screen.getByRole('button', { name: '最新に戻る' }))
+
+    expect(video.currentTime).toBeCloseTo(142, 0)
+    expect(seekBarValue()).toBe(0)
+    vi.useRealTimers()
+  })
+
+  it('[AC 4.10b] discards the drag when the browser cancels the touch', async () => {
+    const video = await renderLiveHlsWithWindow()
+    const seekBar = screen.getByLabelText('シーク')
+    fireEvent.input(seekBar, { target: { value: '-20' } })
+
+    fireEvent.touchCancel(seekBar)
+    setVideoCurrentTime(video, 142)
+
+    expect(video.currentTime).toBe(142)
+    expect(seekBarValue()).toBe(0)
+    vi.useRealTimers()
+  })
+
+  it('[AC 4.10b] keeps the controls while the seek bar is dragged past the auto-hide time', async () => {
+    const video = await renderLiveHlsWithWindow()
+    fireEvent.play(video)
+    fireEvent.input(screen.getByLabelText('シーク'), { target: { value: '-20' } })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(4000)
+    })
+
+    fireEvent.touchEnd(screen.getByLabelText('シーク'))
+
+    expect(video.currentTime).toBeCloseTo(126, 0)
+    expect(screen.queryByLabelText('シーク')).not.toBeInTheDocument()
+    vi.useRealTimers()
+  })
+
+  it('[AC 4.10b] fast seeks from the dragged position and ends the drag', async () => {
+    const video = await renderLiveHlsWithWindow()
+    fireEvent.input(screen.getByLabelText('シーク'), { target: { value: '-20' } })
+
+    fireEvent.click(screen.getByRole('button', { name: '10秒戻る' }))
+    expect(seekBarValue()).toBeCloseTo(-30, 0)
+
+    setVideoCurrentTime(video, 142)
+    expect(seekBarValue()).toBe(0)
+    vi.useRealTimers()
+  })
+
+  it('[AC 4.10a] rewinds a live HLS stream inside its remaining window and returns to the live edge', async () => {
+    vi.useFakeTimers()
+    mockHlsFetch({ streamId: 91 })
+    renderPlayback({
+      hash: '/#/onair/watch?type=hls&channel=10&mode=0',
+      onAirRepository: createOnAirRepository(),
+    })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1000)
+    })
+    const video = getVideo()
+    readyVideo(video)
+    expect(screen.getByLabelText('シーク')).toBeDisabled()
+    expect(screen.queryByRole('button', { name: '10秒戻る' })).not.toBeInTheDocument()
+
+    Object.defineProperty(video, 'seekable', {
+      configurable: true,
+      value: { length: 1, start: () => 101, end: () => 142 },
+    })
+    setVideoCurrentTime(video, 142)
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1000)
+    })
+    const seekBar = screen.getByLabelText('シーク')
+    expect(seekBar).toBeEnabled()
+    expect(seekBar).toHaveAttribute('min', '-34')
+    expect(seekBar).toHaveAttribute('max', '0')
+    expect(seekBar).toHaveValue('0')
+    expect(screen.queryByRole('button', { name: '最新に戻る' })).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: '10秒戻る' }))
+    expect(video.currentTime).toBeCloseTo(132, 0)
+    expect(screen.getByTestId('playback-time-display')).toHaveTextContent('00:23/00:34')
+    expect(Number((screen.getByLabelText('シーク') as HTMLInputElement).value)).toBeCloseTo(-11, 0)
+
+    fireEvent.click(screen.getByRole('button', { name: '最新に戻る' }))
+    expect(video.currentTime).toBeCloseTo(143, 0)
+    vi.useRealTimers()
   })
 })

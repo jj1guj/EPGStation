@@ -2,6 +2,7 @@ import type { Dispatch, MutableRefObject, SetStateAction } from 'react'
 import { useCallback, useRef, useState } from 'react'
 import { rebuildDirectStreamUrlForSeek } from '../playbackLifecycle'
 import { clampPlaybackSeek } from '../playbackControls'
+import { clampToLiveWindow, type LiveSeekWindow } from '../playbackLiveWindow'
 import { readSeekSeconds } from '../lib/playbackShellSupport'
 
 export interface ResumeAfterRestart {
@@ -19,6 +20,8 @@ export interface PlaybackSeekInput {
   duration: number
   effectiveDuration: number
   canSeek: boolean
+  /** The rewind window of a live HLS stream; seeks are kept inside it. */
+  liveWindow?: LiveSeekWindow | null
   activeBaseSeekSeconds: number
   activePlaybackStartUrl: string | undefined
   restartPlaybackAt: (nextUrl: string) => void
@@ -34,18 +37,32 @@ export function usePlaybackSeek({
   duration,
   effectiveDuration,
   canSeek,
+  liveWindow = null,
   activeBaseSeekSeconds,
   activePlaybackStartUrl,
   restartPlaybackAt,
 }: PlaybackSeekInput) {
+  // For a live HLS stream the seek bar counts back from the live edge (negative seconds), so a
+  // dragged position does not move while the window slides.
+  const seekBarOrigin = liveWindow?.end ?? 0
   const [pendingSeekTime, setPendingSeekTime] = useState<number | null>(null)
   const pendingSeekTimeRef = useRef<number | null>(null)
   const rangeSeekElementRef = useRef<HTMLInputElement | null>(null)
 
+  const clearPendingSeek = useCallback(() => {
+    pendingSeekTimeRef.current = null
+    if (rangeSeekElementRef.current !== null) {
+      delete rangeSeekElementRef.current.dataset.pendingSeekTime
+    }
+    setPendingSeekTime(null)
+  }, [])
+
   const seekToPlaybackTime = useCallback(
     (nextTime: number) => {
       const video = videoRef.current
-      const normalizedTime = Number.isFinite(nextTime) && nextTime > 0 ? nextTime : 0
+      const nonNegativeTime = Number.isFinite(nextTime) && nextTime > 0 ? nextTime : 0
+      const normalizedTime =
+        liveWindow === null ? nonNegativeTime : clampToLiveWindow(nonNegativeTime, liveWindow)
       if (video === null) {
         setCurrentTime(normalizedTime)
         return
@@ -90,6 +107,7 @@ export function usePlaybackSeek({
       duration,
       isPausedRef,
       kind,
+      liveWindow,
       restartPlaybackAt,
       resumeAfterRestartRef,
       setCurrentTime,
@@ -103,28 +121,45 @@ export function usePlaybackSeek({
       if (video === null || !canSeek) {
         return
       }
-      const nextTime = clampPlaybackSeek({
-        currentTime,
-        deltaSeconds,
-        duration: effectiveDuration,
-      })
+      const nextTime =
+        liveWindow === null
+          ? clampPlaybackSeek({ currentTime, deltaSeconds, duration: effectiveDuration })
+          : clampToLiveWindow(currentTime + deltaSeconds, liveWindow)
+      clearPendingSeek()
       seekToPlaybackTime(nextTime)
       setCurrentTime(nextTime)
     },
-    [canSeek, currentTime, effectiveDuration, seekToPlaybackTime, setCurrentTime, videoRef],
+    [
+      canSeek,
+      clearPendingSeek,
+      currentTime,
+      effectiveDuration,
+      liveWindow,
+      seekToPlaybackTime,
+      setCurrentTime,
+      videoRef,
+    ],
   )
 
-  const clearPendingSeek = useCallback(() => {
-    pendingSeekTimeRef.current = null
-    if (rangeSeekElementRef.current !== null) {
-      delete rangeSeekElementRef.current.dataset.pendingSeekTime
+  const seekToLiveEdge = useCallback(() => {
+    const video = videoRef.current
+    if (video === null || liveWindow === null) {
+      return
     }
-    setPendingSeekTime(null)
-  }, [])
+    clearPendingSeek()
+    seekToPlaybackTime(liveWindow.end)
+    if (isPausedRef.current) {
+      void video.play().catch((error: unknown) => {
+        console.warn('video.play() failed', error)
+      })
+    }
+  }, [clearPendingSeek, isPausedRef, liveWindow, seekToPlaybackTime, videoRef])
 
   const commitSeekBarTime = useCallback(
     (nextTime: number | null = pendingSeekTimeRef.current) => {
-      if (nextTime === null && rangeSeekElementRef.current !== null) {
+      // One drag reports its end through several events (pointerup, touchend, blur). A live seek
+      // bar's value follows playback, so only the first one, with a pending value, may seek.
+      if (nextTime === null && liveWindow === null && rangeSeekElementRef.current !== null) {
         const elementValue = Number(
           rangeSeekElementRef.current.dataset.pendingSeekTime ?? rangeSeekElementRef.current.value,
         )
@@ -133,10 +168,10 @@ export function usePlaybackSeek({
       if (nextTime === null) {
         return
       }
-      seekToPlaybackTime(nextTime)
+      seekToPlaybackTime(seekBarOrigin + nextTime)
       clearPendingSeek()
     },
-    [clearPendingSeek, seekToPlaybackTime],
+    [clearPendingSeek, liveWindow, seekBarOrigin, seekToPlaybackTime],
   )
 
   const previewSeekBarTime = useCallback(
@@ -147,13 +182,13 @@ export function usePlaybackSeek({
           rangeSeekElementRef.current.dataset.pendingSeekTime = String(nextTime)
         }
         setPendingSeekTime(nextTime)
-        setCurrentTime(nextTime)
+        setCurrentTime(seekBarOrigin + nextTime)
         return
       }
       clearPendingSeek()
       setCurrentTime(0)
     },
-    [clearPendingSeek, setCurrentTime],
+    [clearPendingSeek, seekBarOrigin, setCurrentTime],
   )
 
   const handleSeeking = () => {
@@ -200,6 +235,7 @@ export function usePlaybackSeek({
     pendingSeekTime,
     rangeSeekElementRef,
     seekBy,
+    seekToLiveEdge,
     commitSeekBarTime,
     previewSeekBarTime,
     clearPendingSeek,
