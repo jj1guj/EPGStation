@@ -1,6 +1,7 @@
 import type { Dispatch, MutableRefObject, SetStateAction } from 'react'
 import { useCallback, useRef, useState } from 'react'
 import { rebuildDirectStreamUrlForSeek } from '../playbackLifecycle'
+import type { CompanionAudio } from '../playbackCompanionAudio'
 import { clampPlaybackSeek } from '../playbackControls'
 import { clampToLiveWindow, type LiveSeekWindow } from '../playbackLiveWindow'
 import { readSeekSeconds } from '../lib/playbackShellSupport'
@@ -13,6 +14,8 @@ export interface ResumeAfterRestart {
 export interface PlaybackSeekInput {
   kind: string
   videoRef: MutableRefObject<HTMLVideoElement | null>
+  /** Set while an audio element carries the sound; positions are read from and set through it. */
+  companionRef?: MutableRefObject<CompanionAudio | null>
   isPausedRef: MutableRefObject<boolean>
   resumeAfterRestartRef: MutableRefObject<ResumeAfterRestart | null>
   currentTime: number
@@ -30,6 +33,7 @@ export interface PlaybackSeekInput {
 export function usePlaybackSeek({
   kind,
   videoRef,
+  companionRef,
   isPausedRef,
   resumeAfterRestartRef,
   currentTime,
@@ -57,6 +61,18 @@ export function usePlaybackSeek({
     setPendingSeekTime(null)
   }, [])
 
+  const seekMedia = useCallback(
+    (video: HTMLVideoElement, time: number) => {
+      const companion = companionRef?.current ?? null
+      if (companion === null) {
+        video.currentTime = time
+      } else {
+        companion.seek(time)
+      }
+    },
+    [companionRef],
+  )
+
   const seekToPlaybackTime = useCallback(
     (nextTime: number) => {
       const video = videoRef.current
@@ -69,7 +85,7 @@ export function usePlaybackSeek({
       }
 
       if (kind !== 'recorded-streaming') {
-        video.currentTime = normalizedTime
+        seekMedia(video, normalizedTime)
         setCurrentTime(normalizedTime)
         return
       }
@@ -78,7 +94,7 @@ export function usePlaybackSeek({
         Number.isFinite(video.duration) && video.duration > 0 ? video.duration : duration
       const relativeTime = normalizedTime - activeBaseSeekSeconds
       if (relativeTime >= 0 && relativeTime <= segmentDuration) {
-        video.currentTime = relativeTime
+        seekMedia(video, relativeTime)
         setCurrentTime(normalizedTime)
         return
       }
@@ -89,7 +105,7 @@ export function usePlaybackSeek({
       }
 
       resumeAfterRestartRef.current = {
-        playbackRate: video.playbackRate,
+        playbackRate: companionRef?.current?.playbackRate ?? video.playbackRate,
         wasPaused: isPausedRef.current,
       }
 
@@ -104,12 +120,14 @@ export function usePlaybackSeek({
     [
       activeBaseSeekSeconds,
       activePlaybackStartUrl,
+      companionRef,
       duration,
       isPausedRef,
       kind,
       liveWindow,
       restartPlaybackAt,
       resumeAfterRestartRef,
+      seekMedia,
       setCurrentTime,
       videoRef,
     ],
@@ -149,11 +167,11 @@ export function usePlaybackSeek({
     clearPendingSeek()
     seekToPlaybackTime(liveWindow.end)
     if (isPausedRef.current) {
-      void video.play().catch((error: unknown) => {
+      void (companionRef?.current ?? video).play().catch((error: unknown) => {
         console.warn('video.play() failed', error)
       })
     }
-  }, [clearPendingSeek, isPausedRef, liveWindow, seekToPlaybackTime, videoRef])
+  }, [clearPendingSeek, companionRef, isPausedRef, liveWindow, seekToPlaybackTime, videoRef])
 
   const commitSeekBarTime = useCallback(
     (nextTime: number | null = pendingSeekTimeRef.current) => {
@@ -209,7 +227,7 @@ export function usePlaybackSeek({
 
     const nextSeekSeconds = Math.max(0, Math.floor(baseSeekSeconds + video.currentTime))
     resumeAfterRestartRef.current = {
-      playbackRate: video.playbackRate,
+      playbackRate: companionRef?.current?.playbackRate ?? video.playbackRate,
       wasPaused: isPausedRef.current,
     }
 
@@ -224,8 +242,8 @@ export function usePlaybackSeek({
     if (pendingSeekTime !== null) {
       return
     }
-    const relativeTime =
-      Number.isFinite(video.currentTime) && video.currentTime > 0 ? video.currentTime : 0
+    const mediaTime = companionRef?.current?.currentTime ?? video.currentTime
+    const relativeTime = Number.isFinite(mediaTime) && mediaTime > 0 ? mediaTime : 0
     setCurrentTime(
       kind === 'recorded-streaming' ? activeBaseSeekSeconds + relativeTime : relativeTime,
     )

@@ -1,0 +1,387 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import {
+  CompanionAudio,
+  resolveHlsJsStartDate,
+  type CompanionTimeline,
+} from '@/features/video/playback/playbackCompanionAudio'
+
+interface FakeMedia extends HTMLMediaElement {
+  play: ReturnType<typeof vi.fn<() => Promise<void>>>
+  pause: ReturnType<typeof vi.fn<() => void>>
+}
+
+function fakeMedia(tag: 'audio' | 'video', state: Record<string, unknown> = {}): FakeMedia {
+  const element = document.createElement(tag) as unknown as FakeMedia
+  const values: Record<string, unknown> = {
+    paused: true,
+    ended: false,
+    seeking: false,
+    readyState: 4,
+    currentTime: 0,
+    playbackRate: 1,
+    muted: false,
+    ...state,
+  }
+  for (const [key, value] of Object.entries(values)) {
+    Object.defineProperty(element, key, { configurable: true, writable: true, value })
+  }
+  const setPaused = (paused: boolean) => {
+    if (element.paused !== paused) {
+      ;(element as unknown as { paused: boolean }).paused = paused
+      element.dispatchEvent(new Event(paused ? 'pause' : 'play'))
+    }
+  }
+  element.play = vi.fn(async () => {
+    setPaused(false)
+  })
+  element.pause = vi.fn(() => {
+    setPaused(true)
+  })
+
+  return element
+}
+
+function set(element: HTMLMediaElement, values: Record<string, unknown>) {
+  Object.assign(element, values)
+}
+
+let hidden = false
+const disposers: (() => void)[] = []
+
+function setHidden(next: boolean) {
+  hidden = next
+  document.dispatchEvent(new Event('visibilitychange'))
+}
+
+function create({
+  timeline = 'same',
+  hls = null,
+  video = fakeMedia('video'),
+  audio = fakeMedia('audio'),
+}: {
+  timeline?: CompanionTimeline
+  hls?: unknown
+  video?: FakeMedia
+  audio?: FakeMedia
+} = {}) {
+  const onPlayRejected = vi.fn()
+  const onUnavailable = vi.fn()
+  const companion = new CompanionAudio({
+    video: video as unknown as HTMLVideoElement,
+    audio: audio as unknown as HTMLAudioElement,
+    timeline,
+    getHls: () => hls as never,
+    onPlayRejected,
+    onUnavailable,
+  })
+  disposers.push(() => {
+    companion.detach()
+  })
+
+  return { companion, video, audio, onPlayRejected, onUnavailable }
+}
+
+const PDT = 1_700_000_000_000
+
+function hlsWithDates(dates: (number | null)[]) {
+  return {
+    latestLevelDetails: {
+      fragments: dates.map((programDateTime, index) => ({
+        start: index * 3,
+        duration: 3,
+        programDateTime,
+      })),
+    },
+  }
+}
+
+describe('CompanionAudio', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+    hidden = false
+    vi.spyOn(document, 'hidden', 'get').mockImplementation(() => hidden)
+  })
+
+  afterEach(() => {
+    disposers.splice(0).forEach((dispose) => {
+      dispose()
+    })
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+  })
+
+  it('[AC 6.1] mutes the video while attached and hands the mute state back on detach', () => {
+    const { companion, video, audio } = create({ video: fakeMedia('video', { muted: false }) })
+    expect(video.muted).toBe(true)
+    expect(audio.muted).toBe(false)
+
+    audio.muted = true
+    companion.detach()
+    expect(video.muted).toBe(true)
+    expect(audio.pause).toHaveBeenCalled()
+  })
+
+  it('[AC 6.1] plays both elements, and pauses both', async () => {
+    const { companion, video, audio } = create()
+    await companion.play()
+    expect(audio.paused).toBe(false)
+    expect(video.paused).toBe(false)
+
+    companion.pause()
+    expect(audio.paused).toBe(true)
+    expect(video.paused).toBe(true)
+  })
+
+  it('[AC 6.1] starts the audio when autoplay or hls.js starts the video', async () => {
+    const { video, audio } = create()
+    await video.play()
+    expect(audio.paused).toBe(false)
+  })
+
+  it('[AC 6.7] pauses the video and reports it when the browser refuses to play the audio', async () => {
+    const { companion, video, audio, onPlayRejected } = create()
+    audio.play.mockRejectedValue(new DOMException('no gesture', 'NotAllowedError'))
+    await expect(companion.play()).rejects.toThrow('no gesture')
+    expect(video.paused).toBe(true)
+    expect(onPlayRejected).toHaveBeenCalledTimes(1)
+  })
+
+  it('[AC 6.7] does not report a play() that a new source interrupted', async () => {
+    const { companion, audio, onPlayRejected } = create()
+    audio.play.mockRejectedValue(new DOMException('new load', 'AbortError'))
+    await expect(companion.play()).rejects.toThrow('new load')
+    expect(onPlayRejected).not.toHaveBeenCalled()
+  })
+
+  it('[AC 6.3] keeps the audio playing in the background and realigns the video afterwards', async () => {
+    const { companion, video, audio } = create()
+    await companion.play()
+    set(audio, { currentTime: 10 })
+    set(video, { currentTime: 10 })
+
+    setHidden(true)
+    expect(video.paused).toBe(true)
+    expect(audio.paused).toBe(false)
+
+    set(audio, { currentTime: 95 })
+    vi.advanceTimersByTime(2000)
+    expect(video.paused).toBe(true)
+    expect(companion.currentTime).toBe(95)
+
+    setHidden(false)
+    expect(video.currentTime).toBe(95)
+    expect(video.paused).toBe(false)
+  })
+
+  it('[AC 6.3] keeps the video paused when the audio was paused in the background', async () => {
+    const { companion, video, audio } = create()
+    await companion.play()
+    setHidden(true)
+    set(audio, { currentTime: 30 })
+    audio.pause()
+    setHidden(false)
+    expect(video.currentTime).toBe(30)
+
+    // iOS itself resumes an interrupted video when the page returns to the foreground.
+    await video.play()
+    expect(video.paused).toBe(true)
+    expect(audio.paused).toBe(true)
+  })
+
+  it('[AC 6.3] keeps the video running in the background while in Picture-in-Picture', async () => {
+    const { companion, video } = create()
+    await companion.play()
+    set(video, { webkitPresentationMode: 'picture-in-picture' })
+    setHidden(true)
+    expect(video.paused).toBe(false)
+  })
+
+  it('[AC 6.4] closes a small drift with the video speed only, then returns to the chosen speed', async () => {
+    const { companion, video, audio } = create()
+    companion.setPlaybackRate(1.5)
+    await companion.play()
+    set(audio, { currentTime: 10 })
+    set(video, { currentTime: 9.8 })
+    vi.advanceTimersByTime(250)
+    expect(video.playbackRate).toBeGreaterThan(1.5)
+    expect(video.playbackRate).toBeLessThanOrEqual(1.5 * 1.08)
+    expect(audio.playbackRate).toBe(1.5)
+    expect(companion.playbackRate).toBe(1.5)
+
+    // Hysteresis: under the start threshold but above the stop threshold keeps correcting.
+    set(video, { currentTime: 9.95 })
+    vi.advanceTimersByTime(250)
+    expect(video.playbackRate).toBeGreaterThan(1.5)
+
+    set(video, { currentTime: 9.99 })
+    vi.advanceTimersByTime(250)
+    expect(video.playbackRate).toBe(1.5)
+
+    set(video, { currentTime: 10.2 })
+    vi.advanceTimersByTime(250)
+    expect(video.playbackRate).toBeLessThan(1.5)
+    expect(video.currentTime).toBe(10.2)
+  })
+
+  it('[AC 6.4] seeks the video over a large drift, at most once every 3 seconds', async () => {
+    const { companion, video, audio } = create()
+    await companion.play()
+    set(audio, { currentTime: 50 })
+    vi.advanceTimersByTime(250)
+    expect(video.currentTime).toBe(50)
+
+    set(audio, { currentTime: 60 })
+    vi.advanceTimersByTime(1000)
+    expect(video.currentTime).toBe(50)
+    vi.advanceTimersByTime(2500)
+    expect(video.currentTime).toBe(60)
+    expect(audio.currentTime).toBe(60)
+  })
+
+  it('[AC 6.4] holds the video while the audio waits for data', async () => {
+    const { companion, video, audio } = create()
+    await companion.play()
+    set(audio, { readyState: 2 })
+    vi.advanceTimersByTime(250)
+    expect(video.paused).toBe(true)
+    expect(audio.paused).toBe(false)
+
+    set(audio, { readyState: 4 })
+    vi.advanceTimersByTime(250)
+    expect(video.paused).toBe(false)
+  })
+
+  it('mirrors a playback speed set on the video element itself', () => {
+    const { companion, video, audio } = create()
+    set(video, { playbackRate: 2 })
+    video.dispatchEvent(new Event('ratechange'))
+    expect(audio.playbackRate).toBe(2)
+    expect(companion.playbackRate).toBe(2)
+  })
+
+  it('seeks both elements', () => {
+    const { companion, video, audio } = create()
+    companion.seek(42)
+    expect(video.currentTime).toBe(42)
+    expect(audio.currentTime).toBe(42)
+  })
+
+  it('[AC 6.5] starts a recorded HLS stream from the video position', async () => {
+    const { companion, video, audio } = create({
+      timeline: 'same-after-start',
+      video: fakeMedia('video', { currentTime: 4 }),
+      audio: fakeMedia('audio', { currentTime: 60 }),
+    })
+    expect(companion.currentTime).toBe(4)
+    await companion.play()
+    expect(audio.currentTime).toBe(4)
+
+    set(audio, { currentTime: 5 })
+    set(video, { currentTime: 5 })
+    vi.advanceTimersByTime(500)
+    expect(audio.currentTime).toBe(5)
+  })
+
+  it('[AC 6.5] waits for both elements before aligning a recorded HLS stream', async () => {
+    const { companion, video, audio } = create({
+      timeline: 'same-after-start',
+      video: fakeMedia('video', { readyState: 0 }),
+      audio: fakeMedia('audio', { readyState: 0, currentTime: 60 }),
+    })
+    await companion.play()
+    expect(audio.currentTime).toBe(60)
+    set(video, { readyState: 4, currentTime: 3 })
+    set(audio, { readyState: 1 })
+    vi.advanceTimersByTime(250)
+    expect(audio.currentTime).toBe(3)
+  })
+
+  it('[AC 6.5] maps live times through the program date time', async () => {
+    const audio = fakeMedia('audio', { currentTime: 1 })
+    // The audio joined the playlist 6 seconds later than hls.js did.
+    set(audio, { getStartDate: () => new Date(PDT + 6000) })
+    const { companion, video } = create({
+      timeline: 'program-date-time',
+      audio,
+      hls: hlsWithDates([PDT, PDT + 3000, PDT + 6000]),
+    })
+    await companion.play()
+    expect(companion.currentTime).toBe(7)
+    vi.advanceTimersByTime(250)
+    expect(video.currentTime).toBe(7)
+
+    companion.seek(8)
+    expect(audio.currentTime).toBe(2)
+  })
+
+  it('[AC 6.5] applies a live seek once the time mapping is known', () => {
+    const audio = fakeMedia('audio')
+    set(audio, { getStartDate: () => new Date(NaN) })
+    const { companion, onUnavailable } = create({
+      timeline: 'program-date-time',
+      audio,
+      hls: hlsWithDates([PDT]),
+    })
+    companion.seek(8)
+    expect(companion.currentTime).toBe(8)
+    expect(audio.currentTime).toBe(0)
+
+    set(audio, { getStartDate: () => new Date(PDT + 6000) })
+    vi.advanceTimersByTime(250)
+    expect(audio.currentTime).toBe(2)
+    expect(onUnavailable).not.toHaveBeenCalled()
+  })
+
+  it('[AC 6.6] gives up when a live playlist has no program date time', () => {
+    const { onUnavailable } = create({
+      timeline: 'program-date-time',
+      hls: hlsWithDates([null, null]),
+    })
+    vi.advanceTimersByTime(250)
+    expect(onUnavailable).toHaveBeenCalledTimes(1)
+  })
+
+  it('[AC 6.6] gives up when the audio fails', () => {
+    const { audio, onUnavailable } = create()
+    audio.dispatchEvent(new Event('error'))
+    expect(onUnavailable).toHaveBeenCalledTimes(1)
+  })
+
+  it('stops reacting after detach', async () => {
+    const { companion, video, audio, onUnavailable } = create()
+    companion.detach()
+    audio.play.mockClear()
+    await video.play()
+    audio.dispatchEvent(new Event('error'))
+    vi.advanceTimersByTime(1000)
+    expect(audio.play).not.toHaveBeenCalled()
+    expect(onUnavailable).not.toHaveBeenCalled()
+  })
+})
+
+describe('resolveHlsJsStartDate', () => {
+  it('uses the fragment being played, else the newest dated one', () => {
+    const hls = {
+      latestLevelDetails: {
+        fragments: [
+          { start: 0, duration: 3, programDateTime: PDT },
+          { start: 3, duration: 3, programDateTime: PDT + 3100 },
+        ],
+      },
+    }
+    expect(resolveHlsJsStartDate(hls, 1)).toBe(PDT)
+    expect(resolveHlsJsStartDate(hls, 4)).toBe(PDT + 100)
+    expect(resolveHlsJsStartDate(hls, 99)).toBe(PDT + 100)
+  })
+
+  it('tells a missing playlist from one without dates', () => {
+    expect(resolveHlsJsStartDate(null, 0)).toBeNull()
+    expect(resolveHlsJsStartDate({ latestLevelDetails: null }, 0)).toBeNull()
+    expect(
+      resolveHlsJsStartDate(
+        { latestLevelDetails: { fragments: [{ start: 0, duration: 3, programDateTime: null }] } },
+        0,
+      ),
+    ).toBe('unsupported')
+  })
+})

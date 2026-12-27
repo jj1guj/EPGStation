@@ -142,6 +142,8 @@ export function WatchOnAirPage({
       ) : (
         <PlaybackPlayerContainer
           kind={route.value.kind}
+          mediaArtist={display?.channelName}
+          mediaTitle={display?.name}
           mediaUrl={mediaSource?.mediaUrl}
           onSnackbar={onFetchFailure}
           isForceEnableSubtitleStroke={settings.isForceEnableSubtitleStroke}

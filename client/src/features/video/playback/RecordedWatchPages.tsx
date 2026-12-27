@@ -110,6 +110,8 @@ export function RecordedWatchPage({
             isInProgressRecording={infoQuery.data?.isRecording === true}
             isForceEnableSubtitleStroke={isForceEnableSubtitleStroke}
             kind={route.value.kind}
+            mediaArtist={infoQuery.data?.channelName}
+            mediaTitle={infoQuery.data?.name}
             mediaUrl={
               shouldHoldDirectMediaUntilFileTypeResolves ? undefined : mediaSource?.mediaUrl
             }
@@ -216,6 +218,8 @@ export function RecordedStreamingWatchPage({
             isInProgressRecording={infoQuery.data?.isRecording === true}
             isForceEnableSubtitleStroke={isForceEnableSubtitleStroke}
             kind={route.value.kind}
+            mediaArtist={infoQuery.data?.channelName}
+            mediaTitle={infoQuery.data?.name}
             mediaUrl={mediaSource?.mediaUrl}
             onSnackbar={onSnackbar}
             readinessUrl={mediaSource?.readinessUrl}

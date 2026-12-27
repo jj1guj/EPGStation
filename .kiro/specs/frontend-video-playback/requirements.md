@@ -121,3 +121,18 @@ Video playback は live watch、recorded direct watch、recorded streaming watch
 4. recorded HLS streaming の seek bar 操作では、drag/input 中は user-visible current time 表示だけを更新し、stream start URL の `ss` 更新や HLS lifecycle 再開始を発火しない。pointer/touch/mouse/key/blur による seek commit 時に、目標時刻が現在 segment 内なら `video.currentTime` を相対秒へ更新し、現在 segment 外なら stream start URL の `ss` を絶対秒へ更新して lifecycle を再開始し、manifest ready 後に autoplay を試行する。
 5. recorded HLS streaming は ARIB 字幕 renderer を mount し、`VideoPlayerSetting.isShowSubtitle` と `isForceEnableSubtitleStroke` を live HLS/live M2TS-LL と同じ契約で反映する。recorded WebM/MP4 streaming は direct stream として扱い、ARIB 字幕 renderer は mount しないが、video に native text track が存在する場合は subtitle button の表示対象とする。subtitle button と subtitle の表示は要求 4 の 12 に従う。
 6. recorded streaming の current time は `activeBaseSeekSeconds`（segment の開始秒）と `video.currentTime` の和 として扱い、segment restart 中も user-visible seek position は絶対再生位置を維持する。
+
+### 要求 6: iPhone・iPad のバックグラウンド再生
+
+**目的:** ユーザーとして、画面のロック中や他のアプリの使用中も、録画と live HLS の音声を聞き続けたい。
+
+#### 受け入れ条件
+
+1. iPhone・iPad（`detectIPhonePlatform` / `detectIPadPlatform`）で、recorded direct（`direct-video`）、recorded HLS、hls.js で再生する live HLS を再生するとき、EPGStation フロントエンドは同じ media URL の `<audio>`（音声要素）で音声を鳴らし、`<video>` は mute して音声要素の再生位置に追従させる。iOS は `<video>` を mute の有無に関わらず background で停止し、`<audio>` は停止しない。対象外の platform と再生方式（WebM/MP4 streaming、live M2TS-LL、native HLS の live）では、音声要素を作らず `<video>` で音声を鳴らす。
+2. 音声要素で再生している間、再生/一時停止の表示、current time、mute、volume は音声要素の状態を表す。page が hidden の間に `<video>` が止まっても、一時停止と見なさない。
+3. page が hidden になったとき、EPGStation フロントエンドは音声要素を止めずに `<video>` だけを一時停止する（Picture-in-Picture 中を除く）。visible に戻ったとき、`<video>` を音声要素の位置へ seek し、音声要素が再生中の場合だけ再生する。
+4. 再生中の映像と音声のずれは、0.08 秒を超えたら `<video>` の再生速度を最大 8% 変えて 0.03 秒未満まで縮める。1 秒を超えるずれは `<video>` の seek で直し、この seek は 3 秒以上の間隔を空ける。音声要素の速度と位置は、ずれの補正のためには変えない。音声要素が data 待ちの間は `<video>` を止める。
+5. live HLS では、hls.js と音声要素の時刻の起点が異なるため、playlist の `EXT-X-PROGRAM-DATE-TIME` で両者の時刻を対応させる。playlist に `EXT-X-PROGRAM-DATE-TIME` が無い場合は 6 に従う。recorded は両者の起点が同じものとして扱い、recorded HLS の最初の再生では、音声要素を `<video>` の位置に合わせてから再生する。
+6. 音声要素の error、または 5 の対応付けができない場合、EPGStation フロントエンドはその media URL では音声要素を使うのをやめ、`<video>` の mute を元に戻して `<video>` だけで再生する。
+7. 音声要素の `play()` が拒否された場合（autoplay の制限）、`<video>` も一時停止し、一時停止中として controls を表示する。音声の無い映像だけを再生し続けてはならない。
+8. 音声要素で再生している間、Media Session に番組名（title）と channel 名（artist）、再生状態、`play` / `pause` / `seekbackward` / `seekforward`（既定 10 秒）を登録する。seek できない間は seek の操作を登録しない。live ではなく、かつ総尺が確定している場合は `seekto` と再生位置も登録する。再生を終えたら登録を消す。

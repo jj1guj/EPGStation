@@ -139,6 +139,8 @@ client/src/
 - `playbackSettings.ts` — `VideoPlayerSetting` の読み書きと subtitle renderer 契約。
 - `playbackSubtitle.ts` / `playbackStreamMetadata.ts` — 字幕 adapter と HLS / mpegts metadata bridge。
 - `playbackLiveWindow.ts` / `hooks/useLiveSeekWindow.ts` — live HLS の巻き戻し範囲（10a）。前者は hls.js の playlist 情報または `video.seekable` から範囲を求め、段階的に進む範囲を滑らかにする（`createLiveWindowStabilizer`）pure helper、後者は再生中の player から 1 秒ごとと `timeupdate` ごとに範囲を読み直す hook。hls.js は live の `video.seekable` の始点を playlist に合わせて動かさないため、hls.js で再生しているときは hls.js の `latestLevelDetails` と `liveSyncPosition` を使う。
+- `playbackCompanionAudio.ts` / `hooks/usePlaybackCompanionAudio.ts` — iPhone・iPad で音声を鳴らす `<audio>` と、それに追従する mute した `<video>` の同期（要求 6）。前者は同期の規則を持つ `CompanionAudio`、後者は対象の判定、media URL ごとの装着と解除。
+- `hooks/usePlaybackMediaSession.ts` — 音声要素で再生している間の Media Session（要求 6 の 8）。
 - `platformDetection.ts` — mobile platform 判定（`detectMobilePlatform`）、iPhone 判定（`detectIPhonePlatform`）、iPad 判定（`detectIPadPlatform`）。
 - `recordedWatchRequests.ts` — 録画済み watch 情報の query key。
 - `index.ts` — 他 feature が使う公開 export。
@@ -438,6 +440,13 @@ result だけを共有する。
   のいずれかで解除する。live stream は duration が 0 のまま再生されることがあるため、WebM/MP4 では `durationchange` や `canplay`
   だけに依存せず、autoplay 成功後の `play` / `playing` を loading 解除条件に含める。M2TS-LL は mpegts.js の MediaSource 経由で `play` / `playing` / `durationchange` / `loadedmetadata` が映像 data 到達前に発火し得るため、`loadeddata` または `canplay` まで loading を維持し、その間 center/bottom controls を表示しない。
 - HLS の loading indicator は lifecycle `ready` / playlist URL 接続だけでは解除しない。HLS lifecycle `ready` は stream file の URL が決まった状態であり、media element の `loadeddata`、`loadedmetadata`、`canplay`、`durationchange`、`play`、または `playing` のいずれかを受けるまで loading を維持する。textless spinner も同じ `isPlayerLoading` state に従わせ、entrypoint owner から常時表示 flag を渡して再生開始後も spinner が残る実装は禁止する。Android Chrome では HLS readiness 後かつ media event 前に `playback-loading-indicator` と textless spinner が表示され、center/bottom controls が非表示であることを確認する。recorded TS direct playback の `canplay` gate は HLS に適用しない。HLS は playlist URL が解決した後、media event のうち `loadeddata` / `loadedmetadata` / `canplay` / `durationchange` / `play` / `playing` のいずれかで loading を解除できるようにし、`fileType=ts` だけを理由に HLS を canplay 専用 gate へ入れてはならない。
+
+### バックグラウンド再生
+
+- iOS の WebKit は background とロックの際に、`<video>`（mute を含む）の media session を中断する。`<audio>` は source が映像を含む mp4 / HLS でも音声の media session として扱い、中断しない。このため音声を最初から `<audio>` で鳴らす。hidden になってから切り替える方式は、user gesture の無い `play()` が拒否されるため使わない。
+- 音声要素が再生の主で、`<video>` が追従する。`CompanionAudio` は `play` / `pause` / `seek` / `setPlaybackRate` と `<video>` の時刻に換算した `currentTime` を持ち、`usePlaybackMediaElement` と `usePlaybackSeek` は装着中ならこれを、そうでなければ `<video>` を操作する。hls.js や autoplay が `<video>` を直接再生した場合は、`<video>` の `play` event で音声要素も再生する。
+- `<audio>` は対象の再生方式の間 mount したままにし、media URL の変更では `src` だけを差し替える。user gesture で得た再生の許可は要素ごとに付くため、要素を作り直すと seek restart 後に再生できない。
+- 音声要素の HLS は browser の native HLS で再生する。live の時刻の対応は、hls.js の fragment の `programDateTime` と `start`、音声要素の `getStartDate()` から求める。server の live HLS の `-hls_flags` には `program_date_time` を付ける。
 
 ### Player surface / controls visual contract
 

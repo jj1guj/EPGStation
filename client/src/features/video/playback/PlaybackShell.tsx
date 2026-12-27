@@ -6,6 +6,7 @@ import {
   resolveVolumeControlIcon,
   resolveVolumeControlLabel,
 } from './playbackControls'
+import type { CompanionAudio } from './playbackCompanionAudio'
 import { resolveLiveDelay } from './playbackLiveWindow'
 import { resolveSubtitleRendererContract } from './playbackSettings'
 import type { PlaybackSubtitleAdapter } from './playbackSubtitle'
@@ -13,10 +14,12 @@ import { detectMobilePlatform } from './platformDetection'
 import { PlaybackControlsOverlay } from './components/PlaybackControlsOverlay'
 import { PlaybackVideoElement } from './components/PlaybackVideoElement'
 import { useLiveSeekWindow } from './hooks/useLiveSeekWindow'
+import { usePlaybackCompanionAudio } from './hooks/usePlaybackCompanionAudio'
 import { usePlaybackControlsVisibility } from './hooks/usePlaybackControlsVisibility'
 import { usePlaybackFullscreen } from './hooks/usePlaybackFullscreen'
 import { usePlaybackLifecycle } from './hooks/usePlaybackLifecycle'
 import { usePlaybackMediaElement } from './hooks/usePlaybackMediaElement'
+import { usePlaybackMediaSession } from './hooks/usePlaybackMediaSession'
 import { usePlaybackMediaSources } from './hooks/usePlaybackMediaSources'
 import { usePlaybackSeek } from './hooks/usePlaybackSeek'
 import { usePlaybackSubtitles } from './hooks/usePlaybackSubtitles'
@@ -34,6 +37,16 @@ export {
 /** The player offers no subtitle button and never shows subtitles (requirements.md 12). */
 const IS_SUBTITLE_ENABLED = false
 
+const ignoreEvent = () => undefined
+
+/** While an audio element carries the sound, these states are its own, not the video's. */
+const SILENT_VIDEO_EVENTS = {
+  onPause: ignoreEvent,
+  onPlay: ignoreEvent,
+  onTimeUpdate: ignoreEvent,
+  onVolumeChange: ignoreEvent,
+}
+
 export interface PlaybackPlayerContainerProps {
   kind: string
   sourceKind?: string
@@ -41,6 +54,9 @@ export interface PlaybackPlayerContainerProps {
   recordedFileType?: RecordedStreamingFileType | 'unknown'
   isInProgressRecording?: boolean
   mediaUrl?: string
+  /** The program and channel names shown on the lock screen during background playback. */
+  mediaTitle?: string
+  mediaArtist?: string
   streamStartUrl?: string
   readinessUrl?: string
   recordedStreamDuration?: number
@@ -61,6 +77,8 @@ export function PlaybackPlayerContainer({
   recordedFileType = 'unknown',
   isInProgressRecording = false,
   mediaUrl,
+  mediaTitle,
+  mediaArtist,
   streamStartUrl,
   readinessUrl,
   recordedStreamDuration,
@@ -75,6 +93,7 @@ export function PlaybackPlayerContainer({
 }: PlaybackPlayerContainerProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null)
   const playerRef = useRef<HTMLElement | null>(null)
+  const companionRef = useRef<CompanionAudio | null>(null)
   const subtitleAdapterRef = useRef<PlaybackSubtitleAdapter | null>(null)
   const [hasMountedVideoElement, setHasMountedVideoElement] = useState<boolean | null>(null)
   const assignVideoRef = useCallback((node: HTMLVideoElement | null) => {
@@ -96,6 +115,7 @@ export function PlaybackPlayerContainer({
   const media = usePlaybackMediaElement({
     kind,
     videoRef,
+    companionRef,
     isInProgressRecording,
     hideControlsUntilCanPlay,
     effectiveMediaUrl,
@@ -186,6 +206,7 @@ export function PlaybackPlayerContainer({
   const seek = usePlaybackSeek({
     kind,
     videoRef,
+    companionRef,
     isPausedRef: media.isPausedRef,
     resumeAfterRestartRef: media.resumeAfterRestartRef,
     currentTime: media.currentTime,
@@ -216,6 +237,36 @@ export function PlaybackPlayerContainer({
     areControlsSuppressed,
     suppressCanPlayControlsVisible,
     shouldClearLoadingOnPlaybackEvent: streamingType !== 'm2tsll',
+  })
+
+  const {
+    audioRef,
+    isAudioMounted,
+    isActive: isCompanionActive,
+  } = usePlaybackCompanionAudio({
+    kind,
+    lifecycleMode,
+    effectiveMediaUrl,
+    usesHlsJsMediaSource: lifecycle.usesHlsJsMediaSource,
+    videoRef,
+    hlsPlayerRef,
+    companionRef,
+    onPlayRejected: videoEvents.onPause,
+  })
+  usePlaybackMediaSession({
+    enabled: isCompanionActive,
+    title: mediaTitle,
+    artist: mediaArtist,
+    isPaused: media.isPaused,
+    isLive: kind === 'live',
+    canSeek: controlVisibility.canSeek,
+    currentTime: media.currentTime,
+    duration: media.effectiveDuration,
+    playbackRate: media.playbackRate,
+    onPlay: media.play,
+    onPause: media.pause,
+    onSeekBy: seek.seekBy,
+    onSeekTo: seek.commitSeekBarTime,
   })
 
   return (
@@ -258,7 +309,22 @@ export function PlaybackPlayerContainer({
         assignVideoRef={assignVideoRef}
         src={lifecycle.videoElementSrc}
         {...videoEvents}
+        {...(isCompanionActive ? SILENT_VIDEO_EVENTS : undefined)}
       />
+      {isAudioMounted ? (
+        <audio
+          ref={audioRef}
+          preload="auto"
+          {...(isCompanionActive
+            ? {
+                onPause: videoEvents.onPause,
+                onPlay: videoEvents.onPlay,
+                onTimeUpdate: videoEvents.onTimeUpdate,
+                onVolumeChange: videoEvents.onVolumeChange,
+              }
+            : undefined)}
+        />
+      ) : undefined}
       {isPlayerLoading ? (
         <div
           aria-label="読み込み中"
