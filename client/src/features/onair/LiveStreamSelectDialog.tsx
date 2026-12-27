@@ -16,6 +16,7 @@ import {
   buildLiveM2TSUrlSchemeUrl,
   buildOnAirWatchRoute,
   readOnAirSelectStreamSetting,
+  resolveDefaultSelectStreamSetting,
   resolveLiveM2TSUrlSchemeTemplate,
   resolveLiveStreamCandidates,
   writeOnAirSelectStreamSetting,
@@ -239,7 +240,7 @@ export function LiveStreamSelectDialog({
                   {
                     ...current,
                     useURLScheme,
-                    type: nextCandidates[0]?.type ?? current.type,
+                    type: resolveDefaultSelectStreamSetting().type,
                     mode: 0,
                   },
                   nextCandidates,

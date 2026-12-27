@@ -70,7 +70,7 @@ On Air は放映中番組の一覧、broadcast-wave tab/list、program dialog、
 11. live watch page の info card は `frontend-onair` が所有し、`GET /streams?isHalfWidth=<setting>` から route query の `channel` と `mode` に一致する stream info がある場合だけ表示する。matching は `channelId` と `mode` で行い、backend 内部 `type` と route query の stream type は直接比較しない。player mount 可否と player param は `frontend-video-playback` の route validation result に従う。
 12. stream info fetch 失敗時、EPGStation フロントエンドは `ストリーム情報取得に失敗` を snackbar で通知する。matching stream の `endAt` を次回更新 timer に使い、stream info が 0 件または `endAt - now <= 0` のときは 1 秒後に再試行する。
 13. stream info fetch 失敗時も次回 stream info refresh を 1 秒後に予約する。
-14. stream select dialog で `useURLScheme` を切り替えたとき、EPGStation フロントエンドは現在の候補 list を再構築し、選択 type を先頭候補へ、mode を 0 へ補正する。
+14. stream select dialog で `useURLScheme` を切り替えたとき、EPGStation フロントエンドは現在の候補 list を再構築し、選択 type を default の type（`frontend-settings-storage` 要求 9 の 7。候補に無ければ先頭候補）へ、mode を 0 へ補正する。
 15. `/onair/watch` route を表示するとき、EPGStation フロントエンドは title `視聴` を表示する。physical route と player validation は `frontend-video-playback` が所有し、On Air は title と live info card だけを所有する。
 16. stream select dialog は常設 `キャンセル` button と `視聴` 確定 button を表示する。`キャンセル` は API call なしで dialog を閉じ、`視聴` は選択中 stream の handoff を実行する。`番組表` button は呼び出し元から show-guide prop を受けたときだけ表示する。
 17. On Air は `LiveStreamSelectDialog` を shared component export として所有する。consumer は On Air screen 自身と Guide とする。consumer は stream 候補生成、`OnAirSelectStreamSetting` の保存/復元/invalid 補正、URL scheme / playlist fallback / watch route 生成、`再生に対応していません`、`視聴ページへの移動に失敗` の snackbar を再定義しない。

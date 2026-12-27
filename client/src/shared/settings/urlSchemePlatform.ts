@@ -30,6 +30,14 @@ export function detectBrowserUrlSchemePlatform({
   return null
 }
 
+/** iPhone and iPad, including iPadOS's desktop user agent. */
+export function isAppleMobilePlatform(): boolean {
+  return (
+    detectNavigatorUrlSchemePlatform(typeof navigator === 'undefined' ? undefined : navigator) ===
+    'ios'
+  )
+}
+
 export function detectNavigatorUrlSchemePlatform(
   navigatorLike: Pick<Navigator, 'userAgent' | 'platform' | 'maxTouchPoints'> | undefined,
 ): URLSchemePlatform | null {

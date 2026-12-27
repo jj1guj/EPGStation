@@ -152,8 +152,8 @@
 4. video player subtitle visibility を扱うとき、EPGStation フロントエンドは `VideoPlayerSetting` を settings object とは別 key として扱う。
 5. Guide size、genre visibility、program dialog encode setting を扱うとき、EPGStation フロントエンドは `GuideSizeSetting`、`GuideGenreSetting`、`GuideProgramDetailSetting` を settings object とは別 key として扱う。
 6. add encode dialog の保存済み default を扱うとき、EPGStation フロントエンドは spelling の `AddEncodeSeting` を settings object とは別 key として扱う。
-7. `OnAirSelectStreamSetting` の default shape は `{ useURLScheme: false, type: 'M2TS', mode: 0 }` とする。
-8. `RecordedSelectStreamSetting` の default shape は `{ type: 'WebM', mode: 0 }` とする。
+7. `OnAirSelectStreamSetting` の default shape は `{ useURLScheme: false, type: 'M2TS', mode: 0 }` とする。iPhone・iPad では `type` を `'HLS'` とする（iPhone・iPad のバックグラウンド再生とライブの巻き戻しは HLS だけが対応するため）。
+8. `RecordedSelectStreamSetting` の default shape は `{ type: 'WebM', mode: 0 }` とする。iPhone・iPad では `type` を `'HLS'` とする（7 と同じ理由）。
 9. `SendVideoFileSelectHostSetting` の default shape は `{ hostName: null }` とする。
 10. `VideoPlayerSetting` の default shape は `{ isShowSubtitle: false }` とする。
 11. `GuideProgramDetailSetting` の default shape は `{ encode: 'TS', isDeleteOriginalAfterEncode: false }` とする。

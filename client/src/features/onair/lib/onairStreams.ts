@@ -1,5 +1,5 @@
 import type { LiveStreamConfig, ServerConfigNavigationState } from '@/app/serverApi'
-import type { URLSchemePlatform } from '@/shared/settings/urlSchemePlatform'
+import { isAppleMobilePlatform, type URLSchemePlatform } from '@/shared/settings/urlSchemePlatform'
 import {
   DEFAULT_SELECT_STREAM_SETTING,
   ONAIR_RESERVE_LOOKAHEAD_MS,
@@ -155,17 +155,24 @@ export function resolveLiveStreamCandidates({
   return candidates
 }
 
+/** HLS on iPhone and iPad: background playback and live rewind work with nothing else there. */
+export function resolveDefaultSelectStreamSetting(): OnAirSelectStreamSetting {
+  return isAppleMobilePlatform()
+    ? { ...DEFAULT_SELECT_STREAM_SETTING, type: 'HLS' }
+    : DEFAULT_SELECT_STREAM_SETTING
+}
+
 export function readOnAirSelectStreamSetting(
   storage: Storage | undefined,
 ): OnAirSelectStreamSetting {
   if (storage === undefined) {
-    return DEFAULT_SELECT_STREAM_SETTING
+    return resolveDefaultSelectStreamSetting()
   }
 
   try {
     const raw = JSON.parse(storage.getItem(ONAIR_SELECT_STREAM_STORAGE_KEY) ?? 'null')
     if (!isRecord(raw) || typeof raw.useURLScheme !== 'boolean' || !isLiveStreamType(raw.type)) {
-      return DEFAULT_SELECT_STREAM_SETTING
+      return resolveDefaultSelectStreamSetting()
     }
 
     return {
@@ -174,7 +181,7 @@ export function readOnAirSelectStreamSetting(
       mode: typeof raw.mode === 'number' && Number.isSafeInteger(raw.mode) ? raw.mode : 0,
     }
   } catch {
-    return DEFAULT_SELECT_STREAM_SETTING
+    return resolveDefaultSelectStreamSetting()
   }
 }
 

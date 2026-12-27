@@ -1,4 +1,5 @@
 import type { LiveStreamConfig, RecordedStreamFileConfig } from '@/app/serverApi'
+import { isAppleMobilePlatform } from '@/shared/settings/urlSchemePlatform'
 import {
   RECORDED_INVALID_HANDOFF_ID_MESSAGE,
   RECORDED_INVALID_STREAM_SETTING_MESSAGE,
@@ -83,17 +84,24 @@ export function resolveRecordedStreamCandidates({
   return candidates
 }
 
+/** HLS on iPhone and iPad: of the streaming types, only HLS plays on in the background there. */
+function resolveDefaultRecordedSelectStreamSetting(): RecordedSelectStreamSetting {
+  return isAppleMobilePlatform()
+    ? { ...DEFAULT_RECORDED_SELECT_STREAM_SETTING, type: 'HLS' }
+    : { ...DEFAULT_RECORDED_SELECT_STREAM_SETTING }
+}
+
 export function readRecordedSelectStreamSetting(
   storage: RecordedLocalStorageLike | undefined,
 ): RecordedSelectStreamSetting {
   if (storage === undefined) {
-    return { ...DEFAULT_RECORDED_SELECT_STREAM_SETTING }
+    return resolveDefaultRecordedSelectStreamSetting()
   }
 
   try {
     const raw = JSON.parse(storage.getItem(RECORDED_SELECT_STREAM_SETTING_STORAGE_KEY) ?? 'null')
     if (!isRecord(raw) || !isRecordedSelectStreamType(raw.type)) {
-      return { ...DEFAULT_RECORDED_SELECT_STREAM_SETTING }
+      return resolveDefaultRecordedSelectStreamSetting()
     }
 
     return {
@@ -101,7 +109,7 @@ export function readRecordedSelectStreamSetting(
       mode: typeof raw.mode === 'number' && Number.isSafeInteger(raw.mode) ? raw.mode : 0,
     }
   } catch {
-    return { ...DEFAULT_RECORDED_SELECT_STREAM_SETTING }
+    return resolveDefaultRecordedSelectStreamSetting()
   }
 }
 
