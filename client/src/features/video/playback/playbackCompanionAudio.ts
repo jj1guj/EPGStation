@@ -1,3 +1,5 @@
+import { DriftCorrector } from './playbackDriftCorrector'
+
 /**
  * How the video's media time relates to the audio's.
  * - `same`: both start at 0 of the same file.
@@ -27,13 +29,6 @@ export interface CompanionAudioInput {
 }
 
 const TICK_MS = 250
-const DRIFT_START_SECONDS = 0.08
-const DRIFT_STOP_SECONDS = 0.03
-const DRIFT_FAST_SECONDS = 0.3
-const DRIFT_SEEK_SECONDS = 1
-const SEEK_INTERVAL_MS = 3000
-const SLOW_CORRECTION = 0.04
-const FAST_CORRECTION = 0.08
 /** How long after returning to the foreground iOS may resume the interrupted video by itself. */
 const FOREGROUND_GRACE_MS = 1000
 
@@ -87,12 +82,11 @@ export class CompanionAudio {
   private rate: number
   /** The speed last written to the video, to tell a drift correction from the app's own change. */
   private commandedRate: number
-  private isCorrecting = false
+  private readonly corrector: DriftCorrector
   /** True until a play() call settles, during which the video's own `play` event is expected. */
   private isStarting = false
   private needsStartAlignment: boolean
   private pendingSeekTime: number | null = null
-  private lastVideoSeekAt = -Infinity
   private lastForegroundAt = -Infinity
   private isDetached = false
 
@@ -103,6 +97,22 @@ export class CompanionAudio {
     this.needsStartAlignment = timeline === 'same-after-start'
     this.rate = video.playbackRate
     this.commandedRate = this.rate
+    this.corrector = new DriftCorrector({
+      setSpeed: (factor) => {
+        this.setVideoRate(this.rate * factor)
+      },
+      seekVideo: (aheadSeconds) => {
+        video.currentTime = this.currentTime + (audio.paused ? 0 : aheadSeconds * this.rate)
+      },
+      pauseVideo: () => {
+        video.pause()
+      },
+      resumeVideo: () => {
+        if (!audio.paused && this.isVideoShown()) {
+          this.playVideo()
+        }
+      },
+    })
     audio.muted = video.muted
     video.muted = true
 
@@ -124,6 +134,7 @@ export class CompanionAudio {
     this.isDetached = true
     clearInterval(this.timerId)
     this.abortController.abort()
+    this.corrector.interrupt()
     this.audio.pause()
     this.input.video.muted = this.audio.muted
     this.setVideoRate(this.rate)
@@ -173,8 +184,8 @@ export class CompanionAudio {
   }
 
   seek(time: number): void {
+    this.corrector.reset()
     this.input.video.currentTime = time
-    this.lastVideoSeekAt = performance.now()
     this.needsStartAlignment = false
     this.pendingSeekTime = time
     this.applyPendingPosition()
@@ -182,7 +193,7 @@ export class CompanionAudio {
 
   setPlaybackRate(rate: number): void {
     this.rate = rate
-    this.isCorrecting = false
+    this.corrector.reset()
     this.audio.playbackRate = rate
     this.setVideoRate(rate)
   }
@@ -262,18 +273,21 @@ export class CompanionAudio {
   }
 
   private readonly handleAudioPlay = () => {
+    this.corrector.interrupt()
     if (this.isVideoShown()) {
       this.playVideo()
     }
   }
 
   private readonly handleAudioPause = () => {
+    this.corrector.interrupt()
     this.input.video.pause()
   }
 
   private readonly handleVisibilityChange = () => {
     const { video } = this.input
     if (!this.isVideoShown()) {
+      this.corrector.interrupt()
       video.pause()
       return
     }
@@ -282,19 +296,13 @@ export class CompanionAudio {
     }
     this.lastForegroundAt = performance.now()
     this.applyPendingPosition()
+    this.corrector.reset()
     if (!this.needsStartAlignment) {
-      this.seekVideoToAudio()
+      this.corrector.seek()
     }
     if (!this.audio.paused) {
       this.playVideo()
     }
-  }
-
-  private seekVideoToAudio(): void {
-    this.lastVideoSeekAt = performance.now()
-    this.isCorrecting = false
-    this.setVideoRate(this.rate)
-    this.input.video.currentTime = this.currentTime
   }
 
   private readonly tick = () => {
@@ -312,34 +320,17 @@ export class CompanionAudio {
       return
     }
     if (audio.readyState < HTMLMediaElement.HAVE_FUTURE_DATA) {
+      this.corrector.interrupt()
       video.pause()
       return
     }
-    if (video.paused && !video.ended) {
+    if (video.paused && !video.ended && !this.corrector.isHolding) {
       this.playVideo()
     }
     const isPositionKnown =
       !this.needsStartAlignment && this.pendingSeekTime === null && this.resolveOffset() !== null
     if (isPositionKnown && !audio.seeking && !video.seeking && !video.ended) {
-      this.correctDrift(this.currentTime - video.currentTime)
+      this.corrector.update((this.currentTime - video.currentTime) / this.rate)
     }
-  }
-
-  /** @param drift how far the video is behind the audio, in seconds. */
-  private correctDrift(drift: number): void {
-    const distance = Math.abs(drift)
-    if (distance > DRIFT_SEEK_SECONDS) {
-      if (performance.now() - this.lastVideoSeekAt >= SEEK_INTERVAL_MS) {
-        this.seekVideoToAudio()
-      }
-      return
-    }
-    this.isCorrecting = distance > (this.isCorrecting ? DRIFT_STOP_SECONDS : DRIFT_START_SECONDS)
-    if (!this.isCorrecting) {
-      this.setVideoRate(this.rate)
-      return
-    }
-    const correction = distance > DRIFT_FAST_SECONDS ? FAST_CORRECTION : SLOW_CORRECTION
-    this.setVideoRate(this.rate * (1 + Math.sign(drift) * correction))
   }
 }

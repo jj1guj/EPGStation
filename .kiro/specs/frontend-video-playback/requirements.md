@@ -131,8 +131,8 @@ Video playback は live watch、recorded direct watch、recorded streaming watch
 
 1. iPhone・iPad（`detectIPhonePlatform` / `detectIPadPlatform`）で、recorded direct（`direct-video`）、recorded HLS、hls.js で再生する live HLS を再生するとき、EPGStation フロントエンドは同じ media URL の `<audio>`（音声要素）で音声を鳴らし、`<video>` は mute して音声要素の再生位置に追従させる。iOS は `<video>` を mute の有無に関わらず background で停止し、`<audio>` は停止しない。対象外の platform と再生方式（WebM/MP4 streaming、live M2TS-LL、native HLS の live）では、音声要素を作らず `<video>` で音声を鳴らす。
 2. 音声要素で再生している間、再生/一時停止の表示、current time、mute、volume は音声要素の状態を表す。page が hidden の間に `<video>` が止まっても、一時停止と見なさない。
-3. page が hidden になったとき、EPGStation フロントエンドは音声要素を止めずに `<video>` だけを一時停止する（Picture-in-Picture 中を除く）。visible に戻ったとき、`<video>` を音声要素の位置へ seek し、音声要素が再生中の場合だけ再生する。
-4. 再生中の映像と音声のずれは、0.08 秒を超えたら `<video>` の再生速度を最大 8% 変えて 0.03 秒未満まで縮める。1 秒を超えるずれは `<video>` の seek で直し、この seek は 3 秒以上の間隔を空ける。音声要素の速度と位置は、ずれの補正のためには変えない。音声要素が data 待ちの間は `<video>` を止める。
+3. page が hidden になったとき、EPGStation フロントエンドは音声要素を止めずに `<video>` だけを一時停止する（Picture-in-Picture 中を除く）。visible に戻ったとき、`<video>` を音声要素の位置へ seek し（再生中は 4 の seek と同じだけ先へ）、音声要素が再生中の場合だけ再生する。
+4. iOS は `<video>` の再生速度を変えるたびに映像を約 0.25 秒、seek ではそれ以上止めるため、映像と音声のずれの補正は回数を最小にする。再生の開始、再開、seek、補正の後は 1 秒待ってからずれを測り、0.12 秒以下なら何もしない。映像の遅れが 1 秒以下なら再生速度を 8% 上げ、速度を戻すときに止まる時間の分だけ先に進んだところで 1 回だけ戻す。1 秒を超える遅れは、seek に掛かる時間の分だけ先へ `<video>` を seek して直す。映像が進んでいる場合は、その時間だけ `<video>` を一時停止する（3 秒を超える場合は seek する）。止まる時間は補正後に残ったずれから学習する。補正の間隔は 5 秒以上とし、補正のたびに 2 倍（最大 60 秒）に延ばし、user の seek または background からの復帰で 5 秒に戻す。音声要素の速度と位置は、ずれの補正のためには変えない。音声要素が data 待ちの間は `<video>` を止める。
 5. live HLS では、hls.js と音声要素の時刻の起点が異なるため、playlist の `EXT-X-PROGRAM-DATE-TIME` で両者の時刻を対応させる。playlist に `EXT-X-PROGRAM-DATE-TIME` が無い場合は 6 に従う。recorded は両者の起点が同じものとして扱い、recorded HLS の最初の再生では、音声要素を `<video>` の位置に合わせてから再生する。
 6. 音声要素の error、または 5 の対応付けができない場合、EPGStation フロントエンドはその media URL では音声要素を使うのをやめ、`<video>` の mute を元に戻して `<video>` だけで再生する。
 7. 音声要素の `play()` が拒否された場合（autoplay の制限）、`<video>` も一時停止し、一時停止中として controls を表示する。音声の無い映像だけを再生し続けてはならない。

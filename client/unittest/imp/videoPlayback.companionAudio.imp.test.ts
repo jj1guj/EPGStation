@@ -169,7 +169,8 @@ describe('CompanionAudio', () => {
     expect(companion.currentTime).toBe(95)
 
     setHidden(false)
-    expect(video.currentTime).toBe(95)
+    // Ahead by the time the seek takes.
+    expect(video.currentTime).toBe(95.5)
     expect(video.paused).toBe(false)
   })
 
@@ -196,46 +197,89 @@ describe('CompanionAudio', () => {
     expect(video.paused).toBe(false)
   })
 
-  it('[AC 6.4] closes a small drift with the video speed only, then returns to the chosen speed', async () => {
-    const { companion, video, audio } = create()
-    companion.setPlaybackRate(1.5)
-    await companion.play()
-    set(audio, { currentTime: 10 })
-    set(video, { currentTime: 9.8 })
-    vi.advanceTimersByTime(250)
-    expect(video.playbackRate).toBeGreaterThan(1.5)
-    expect(video.playbackRate).toBeLessThanOrEqual(1.5 * 1.08)
-    expect(audio.playbackRate).toBe(1.5)
-    expect(companion.playbackRate).toBe(1.5)
+  describe('[AC 6.4] on a device that freezes the picture on every intervention', () => {
+    /** Advances both elements in real time, with the freezes measured on an iPhone. */
+    function simulate(videoStart: number, { rateFreeze = 0.25, seekFreeze = 0.6, rate = 1 } = {}) {
+      const { companion, video, audio } = create({
+        video: fakeMedia('video', { currentTime: videoStart }),
+        audio: fakeMedia('audio', { currentTime: 10 }),
+      })
+      companion.setPlaybackRate(rate)
+      const interventions: string[] = []
+      let frozenFor = 0
+      let { currentTime, playbackRate } = video
+      Object.defineProperty(video, 'currentTime', {
+        get: () => currentTime,
+        set: (value: number) => {
+          currentTime = value
+          frozenFor = seekFreeze
+          interventions.push('seek')
+        },
+      })
+      Object.defineProperty(video, 'playbackRate', {
+        get: () => playbackRate,
+        set: (value: number) => {
+          playbackRate = value
+          frozenFor = rateFreeze
+          interventions.push('rate')
+        },
+      })
+      video.addEventListener('pause', () => interventions.push('pause'))
+      const run = (seconds: number) => {
+        for (let step = 0; step < seconds * 100; step += 1) {
+          audio.currentTime += 0.01 * audio.playbackRate
+          if (frozenFor > 0) {
+            frozenFor -= 0.01
+          } else if (!video.paused) {
+            currentTime += 0.01 * playbackRate
+          }
+          vi.advanceTimersByTime(10)
+        }
+      }
+      const drift = () => audio.currentTime - currentTime
 
-    // Hysteresis: under the start threshold but above the stop threshold keeps correcting.
-    set(video, { currentTime: 9.95 })
-    vi.advanceTimersByTime(250)
-    expect(video.playbackRate).toBeGreaterThan(1.5)
+      return { companion, audio, interventions, run, drift }
+    }
 
-    set(video, { currentTime: 9.99 })
-    vi.advanceTimersByTime(250)
-    expect(video.playbackRate).toBe(1.5)
+    it.each([
+      ['0.4 seconds behind', 9.6, ['rate', 'rate']],
+      ['0.8 seconds ahead', 10.8, ['pause']],
+      ['4 seconds behind', 6, ['seek']],
+      ['5 seconds ahead', 15, ['seek']],
+      ['already in sync', 9.95, []],
+    ])('aligns a video %s once and then leaves it alone', async (_name, start, expected) => {
+      const { companion, interventions, run, drift, audio } = simulate(start)
+      await companion.play()
+      run(300)
+      expect(Math.abs(drift())).toBeLessThan(0.12)
+      expect(interventions).toEqual(expected)
+      expect(audio.playbackRate).toBe(1)
+    })
 
-    set(video, { currentTime: 10.2 })
-    vi.advanceTimersByTime(250)
-    expect(video.playbackRate).toBeLessThan(1.5)
-    expect(video.currentTime).toBe(10.2)
-  })
+    it('learns the freeze of a slower device instead of correcting on and on', async () => {
+      const { companion, interventions, run, drift } = simulate(9.6, { rateFreeze: 0.5 })
+      await companion.play()
+      run(300)
+      expect(Math.abs(drift())).toBeLessThan(0.12)
+      expect(interventions.length).toBeLessThanOrEqual(4)
+    })
 
-  it('[AC 6.4] seeks the video over a large drift, at most once every 3 seconds', async () => {
-    const { companion, video, audio } = create()
-    await companion.play()
-    set(audio, { currentTime: 50 })
-    vi.advanceTimersByTime(250)
-    expect(video.currentTime).toBe(50)
+    it('keeps the chosen speed', async () => {
+      const { companion, interventions, run, drift, audio } = simulate(9.6, { rate: 1.5 })
+      await companion.play()
+      run(300)
+      expect(Math.abs(drift())).toBeLessThan(0.18)
+      expect(interventions).toEqual(['rate', 'rate'])
+      expect(audio.playbackRate).toBe(1.5)
+      expect(companion.playbackRate).toBe(1.5)
+    })
 
-    set(audio, { currentTime: 60 })
-    vi.advanceTimersByTime(1000)
-    expect(video.currentTime).toBe(50)
-    vi.advanceTimersByTime(2500)
-    expect(video.currentTime).toBe(60)
-    expect(audio.currentTime).toBe(60)
+    it('intervenes ever more rarely when nothing helps', async () => {
+      const { companion, interventions, run } = simulate(6, { seekFreeze: 8 })
+      await companion.play()
+      run(300)
+      expect(interventions.length).toBeLessThanOrEqual(8)
+    })
   })
 
   it('[AC 6.4] holds the video while the audio waits for data', async () => {
@@ -307,8 +351,8 @@ describe('CompanionAudio', () => {
     })
     await companion.play()
     expect(companion.currentTime).toBe(7)
-    vi.advanceTimersByTime(250)
-    expect(video.currentTime).toBe(7)
+    vi.advanceTimersByTime(1250)
+    expect(video.currentTime).toBe(7.5)
 
     companion.seek(8)
     expect(audio.currentTime).toBe(2)
