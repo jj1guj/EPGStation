@@ -104,6 +104,11 @@ export default interface IRecordedDB extends IStorageDeletionCandidatePort {
      */
     findGenreList(): Promise<apid.RecordedGenreListItem[]>;
     /**
+     * 録画中を除く録画済み番組のファイルが置かれている保存先内ディレクトリの一覧を取得する。
+     * @returns 件数・最も新しい番組の開始時刻・代表のサムネイルを持つ一覧。最も新しい番組の開始時刻の新しい順
+     */
+    findDirectoryList(): Promise<apid.RecordedDirectoryListItem[]>;
+    /**
      * 保護されていない録画のうち、最も古いものを 1 件取得する。ストレージ容量確保のための
      * 削除候補選定で使う。
      * @returns 最も古い未保護の録画情報。存在しない場合は `null`

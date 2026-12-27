@@ -415,6 +415,7 @@ export const schedulingRouteCases: readonly RouteContractCase[] = [
 
 const recordedQuery = {
     channelId: '11',
+    directory: 'synthetic-directory',
     genre: '5',
     hasOriginalFile: true,
     isHalfWidth: halfWidth,
@@ -426,6 +427,7 @@ const recordedQuery = {
 };
 const recordedOptions = {
     channelId: 11,
+    directory: 'synthetic-directory',
     genre: 5,
     hasOriginalFile: true,
     isHalfWidth: halfWidth,
@@ -471,6 +473,18 @@ export const recordedRouteCases: readonly RouteContractCase[] = [
     json('recorded', 'recorded/cleanup', 'post', 'IRecordedApiModel', 'fileCleanup', {}, [], undefined, 200, {
         code: 200,
     }),
+    json(
+        'recorded',
+        'recorded/directories',
+        'get',
+        'IRecordedApiModel',
+        'getDirectoryList',
+        {},
+        [],
+        itemResult,
+        200,
+        itemResult,
+    ),
     json(
         'recorded',
         'recorded/options',

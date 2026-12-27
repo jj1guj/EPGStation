@@ -18,6 +18,8 @@ export default interface IRecordedApiModel {
     get(recordedId: apid.RecordedId, isHalfWidth: boolean): Promise<apid.RecordedItem | null>;
     /** @returns 録画の検索画面で選択肢として使う、ルール・チャンネル等の一覧。 */
     getSearchOptionList(): Promise<apid.RecordedSearchOptions>;
+    /** @returns 録画ファイルが置かれている保存先内ディレクトリの一覧（最も新しい番組の開始時刻の新しい順）。 */
+    getDirectoryList(): Promise<apid.RecordedDirectories>;
     /**
      * 録画をユーザー操作として削除する（関連するエンコード等も含めて後始末される）。
      * @param recordedId 対象録画のID。

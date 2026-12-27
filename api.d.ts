@@ -430,6 +430,24 @@ export interface GetRecordedOption {
     genre?: ProgramGenreLv1;
     keyword?: string;
     hasOriginalFile?: boolean;
+    directory?: string; // 保存先内ディレクトリ (階層の区切りは /)
+}
+
+/**
+ * 録画ファイルが置かれている保存先内ディレクトリ
+ */
+export interface RecordedDirectoryListItem {
+    directory: string; // 保存先内ディレクトリ (階層の区切りは /)
+    cnt: number; // 録画数
+    latestStartAt: UnixtimeMS; // 最も新しい番組の開始時刻
+    thumbnailId?: ThumbnailId; // 代表のサムネイル
+}
+
+/**
+ * 録画ファイルが置かれている保存先内ディレクトリの一覧
+ */
+export interface RecordedDirectories {
+    directories: RecordedDirectoryListItem[];
 }
 
 /**

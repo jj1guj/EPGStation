@@ -11,6 +11,7 @@ type RecordedProvider = {
     findAll(option: object, columnOption: object): Promise<[unknown[], number]>;
     findChannelList(): Promise<unknown[]>;
     findGenreList(): Promise<unknown[]>;
+    findDirectoryList(): Promise<unknown[]>;
     findReserveId(reserveId: number): Promise<unknown[]>;
 };
 
@@ -248,6 +249,54 @@ describe('RecordedDB aggregate and reserve queries (unittest/imp)', () => {
             ['recorded.thumbnails', 'thumbnails'],
             ['recorded.dropLogFile', 'dropLogFile'],
             ['recorded.tags', 'tags'],
+        ]);
+    });
+});
+
+describe('RecordedDB directories (unittest/imp)', () => {
+    it('[3.3] resolves the directory to recorded ids before paging, without the ids of other directories', async () => {
+        const files = createFluentBuilder({
+            getRawMany: async () => [
+                { recordedId: 1, filePath: 'x/1.ts' },
+                { recordedId: 1, filePath: 'x/1.mp4' },
+                { recordedId: 2, filePath: 'y/2.ts' },
+                { recordedId: 3, filePath: '3.ts' },
+            ],
+        });
+        const main = createFluentBuilder({ getManyAndCount: async () => [[], 0] });
+        const fixture = makeProvider([main, files]);
+
+        await fixture.provider.findAll({ directory: 'x' }, noRelations);
+
+        expect(main.argsOf('andWhere')).toEqual([
+            ['recorded.id in (:...directoryRecordedIds)', { directoryRecordedIds: [1] }],
+        ]);
+    });
+
+    it('[3.3] returns nothing without running the main query when no file is in the directory', async () => {
+        const main = createFluentBuilder();
+        const fixture = makeProvider([main, createFluentBuilder({ getRawMany: async () => [] })]);
+
+        await expect(fixture.provider.findAll({ directory: 'x' }, noRelations)).resolves.toEqual([[], 0]);
+        expect(main.methods()).toEqual([]);
+    });
+
+    it('[3.3] counts a recorded once per directory and converts driver strings to numbers', async () => {
+        const rows = createFluentBuilder({
+            getRawMany: async () => [
+                { id: 4, startAt: '400', filePath: '4.ts', thumbnailId: null },
+                { id: 2, startAt: '300', filePath: 'x/2.ts', thumbnailId: null },
+                { id: 3, startAt: '200', filePath: 'y/3.ts', thumbnailId: null },
+                { id: 1, startAt: '100', filePath: 'x/1.ts', thumbnailId: 11 },
+                { id: 1, startAt: '100', filePath: 'x/1.mp4', thumbnailId: 11 },
+                { id: 1, startAt: '100', filePath: 'x/1.ts', thumbnailId: 12 },
+                { id: 1, startAt: '100', filePath: 'x/1.mp4', thumbnailId: 12 },
+            ],
+        });
+
+        await expect(makeProvider([rows]).provider.findDirectoryList()).resolves.toEqual([
+            { directory: 'x', cnt: 2, latestStartAt: 300, thumbnailId: 11 },
+            { directory: 'y', cnt: 1, latestStartAt: 200 },
         ]);
     });
 });

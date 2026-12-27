@@ -480,6 +480,18 @@ prepared経路と同じ管理削除（対応する管理保存先root内であ�
 キーワード、放送局、ジャンル、ルール、録画ファイル有無などの検索条件と、放送局・ジャンル候補は既存のDB検索契約を維持す
 る。指定IDがなければ `null` 相当の対象なしを返し、別の番組を代替しない。
 
+保存先内ディレクトリは、録画ファイルの相対パスから file 名を除いた部分である。`GET /recorded/directories` は
+`RecordedDB.findDirectoryList` の結果を返し、`GET /recorded` の `directory` は一覧をそのディレクトリへ絞り込む。
+
+-   相対パスからディレクトリへの変換は `RecordedDirectoryUtil.getRecordedDirectory` だけが行い、一覧と絞り込みの両方が使う。先頭の
+    区切りを除き、階層の区切りを `/` にそろえる。保存先の直下にあるファイルはディレクトリを持たない。
+-   大文字・小文字や濁点の違いを区別する。DBの照合順序に依存しないよう、比較はDBではなくサーバーで行う。
+-   保存先名（`parentDirectoryName`）は区別しない。別の保存先にある同名のディレクトリは一つにまとめる。
+-   階層の途中のディレクトリは、直下に録画ファイルがあるときだけ一覧に含める。絞り込みは下の階層を含まない。
+-   一つの番組のファイルが複数のディレクトリにあるときは、それぞれのディレクトリで1件と数える。同じディレクトリに複数のファイル
+    があるときも1件と数える。
+-   代表のサムネイルは、サムネイルを持つ番組のうち開始時刻が最も新しいものから選ぶ。なければ項目を含めない。
+
 ### 5.2 録画結果の登録
 
 録画開始後、予約録画実行機能が次の順序で登録・更新を依頼する。
@@ -837,7 +849,7 @@ root内であることを確認し、root外へ再帰または削除しない。
 
 次の公開操作、成功データ、エラー応答経路を提供する。
 
--   録画済み番組の一覧、総件数、詳細、検索候補、手動作成
+-   録画済み番組の一覧、総件数、詳細、検索候補、保存先内ディレクトリの一覧、手動作成
 -   保護・保護解除、番組削除
 -   タグの一覧、検索、追加、変更、削除、関連付け、関連解除
 -   録画ファイルのアップロード後引受け、動画情報、個別削除
@@ -1033,6 +1045,8 @@ cancel・再入・restartは次の状態記法で全行を分類する。状態c
 | RC-2.4  | `query.spec.test.ts#RC-2.4`         | S/G      | N,N,T,T,T,N,N,N,T                                | Q                                              | 無         | DB query                                    | DB/HTTP                        | 候補query失敗                          | 放送局・ジャンル候補を返す                          |
 | RC-2.5  | `query.spec.test.ts#RC-2.5`         | S/I/G    | N,N,T,T,T,N,N,N,T                                | Q                                              | 順         | encode索引                                  | DB/IPC                         | 索引取得失敗                           | 待機・実行中だけ参照情報へ投影                      |
 | RC-2.6  | `query.spec.test.ts#RC-2.6`         | S/G      | C,C,T,T,N,N,T,C,T                                | Q                                              | 無         | DB query                                    | DB/HTTP                        | 対象なし                               | 別番組を返さず対象なし                              |
+| RC-2.7  | `directory.spec.test.ts#RC-2.7`     | S/G      | C,C,T,T,N,N,T,C,T                                | Q                                              | 無         | DB query                                    | DB/HTTP                        | query失敗                            | ディレクトリごとの件数・最新時刻・サムネイルと並び順               |
+| RC-2.8  | `directory.spec.test.ts#RC-2.8`     | S/G      | C,C,T,T,N,N,T,C,T                                | Q                                              | 無         | DB query                                    | DB/HTTP                        | query失敗                            | 指定ディレクトリ直下の番組IDだけを返す                     |
 | RC-3.1  | `record-domain.spec.test.ts#RC-3.1` | S/G      | C,C,T,T,T,N,T,C,T                                | D/V                                            | 順         | DB transaction                              | DB/IPC                         | 番組登録失敗                           | 録画中番組を登録                                    |
 | RC-3.2  | `record-domain.spec.test.ts#RC-3.2` | S/G      | C,C,T,T,T,N,T,C,T                                | D/V                                            | 順         | DB relation                                 | DB/IPC                         | 番組なし・関連失敗                     | fileを対象番組だけへ関連                            |
 | RC-3.3  | `record-domain.spec.test.ts#RC-3.3` | S/G      | C,C,T,T,T,N,T,C,T                                | D/V                                            | 順         | DB relation/file                            | DB/filesystem/IPC              | drop無効・登録失敗                     | 有効時だけdrop logを関連                            |
@@ -1198,6 +1212,8 @@ Requirement 10はtest suiteまたは共有の品質判定を自己検証しな�
 | R2.AC4  | 5.1           | 放送局・ジャンル候補                                                            |
 | R2.AC5  | 5.1           | エンコード状態投影                                                              |
 | R2.AC6  | 5.1           | 対象なし                                                                        |
+| R2.AC7  | 5.1           | 保存先内ディレクトリの一覧                                                      |
+| R2.AC8  | 5.1           | 保存先内ディレクトリでの絞り込み                                                |
 | R3.AC1  | 5.2           | 録画済み番組登録                                                                |
 | R3.AC2  | 5.2           | 録画ファイル関連付け                                                            |
 | R3.AC3  | 5.2           | ドロップログ関連付け                                                            |

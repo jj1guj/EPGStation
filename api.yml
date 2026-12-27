@@ -1314,6 +1314,36 @@ components:
                     items:
                         $ref: '#/components/schemas/RecordedGenreListItem'
 
+        RecordedDirectoryListItem:
+            description: 録画ファイルが置かれている保存先内ディレクトリ
+            type: object
+            required:
+                - directory
+                - cnt
+                - latestStartAt
+            properties:
+                directory:
+                    description: 保存先内ディレクトリ (階層の区切りは /)
+                    type: string
+                cnt:
+                    description: 録画数
+                    type: integer
+                latestStartAt:
+                    $ref: '#/components/schemas/UnixtimeMS'
+                thumbnailId:
+                    $ref: '#/components/schemas/ThumbnailId'
+
+        RecordedDirectories:
+            description: 録画ファイルが置かれている保存先内ディレクトリの一覧
+            type: object
+            required:
+                - directories
+            properties:
+                directories:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/RecordedDirectoryListItem'
+
         SendVideoLinkToKodiOption:
             description: kodiへビデオリンクを送信するときのオプション
             type: object
@@ -1692,6 +1722,13 @@ components:
             in: query
             schema:
                 type: boolean
+
+        QueryDirectory:
+            description: 保存先内ディレクトリ
+            name: directory
+            in: query
+            schema:
+                type: string
 
         QueryName:
             description: name

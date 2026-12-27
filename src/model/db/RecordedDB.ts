@@ -4,6 +4,7 @@ import type * as apid from '../../../api.js';
 import Recorded from '../../db/entities/Recorded.js';
 import Thumbnail from '../../db/entities/Thumbnail.js';
 import VideoFile from '../../db/entities/VideoFile.js';
+import { getRecordedDirectory } from '../../util/RecordedDirectoryUtil.js';
 import StrUtil from '../../util/StrUtil.js';
 import { StorageDeletionCandidateRequest } from '../operator/storage/IStorageDeletionCandidatePort.js';
 import ILogger from '../ILogger.js';
@@ -311,6 +312,20 @@ export default class RecordedDB implements IRecordedDB {
 
         const querys: { query: string; values: any }[] = [];
 
+        // directory
+        if (typeof option.directory !== 'undefined') {
+            const directoryRecordedIds = await this.findDirectoryRecordedIds(option.directory);
+            if (directoryRecordedIds.length === 0) {
+                return [[], 0];
+            }
+            querys.push({
+                query: 'recorded.id in (:...directoryRecordedIds)',
+                values: {
+                    directoryRecordedIds: directoryRecordedIds,
+                },
+            });
+        }
+
         // is recording
         if (typeof option.isRecording !== 'undefined') {
             querys.push({
@@ -499,6 +514,82 @@ export default class RecordedDB implements IRecordedDB {
         return await this.promieRetry.run(() => {
             return queryBuilder.getRawMany();
         });
+    }
+
+    /**
+     * 保存先内ディレクトリのリストを返す
+     * @return Promise<apid.RecordedDirectoryListItem[]>
+     */
+    public async findDirectoryList(): Promise<apid.RecordedDirectoryListItem[]> {
+        const connection = await this.op.getConnection();
+
+        const queryBuilder = connection
+            .getRepository(Recorded)
+            .createQueryBuilder('recorded')
+            .innerJoin('recorded.videoFiles', 'videoFiles')
+            .leftJoin('recorded.thumbnails', 'thumbnails')
+            .select('recorded.id', 'id')
+            .addSelect('recorded.startAt', 'startAt')
+            .addSelect('videoFiles.filePath', 'filePath')
+            .addSelect('thumbnails.id', 'thumbnailId')
+            .where('recorded.isRecording = :isRecording', { isRecording: this.op.convertBoolean(false) })
+            .orderBy('recorded.startAt', 'DESC')
+            .addOrderBy('recorded.id', 'DESC')
+            .addOrderBy('thumbnails.id', 'ASC');
+        const rows = await this.promieRetry.run(() => {
+            return queryBuilder.getRawMany<{
+                id: apid.RecordedId;
+                startAt: number | string; // bigint は driver によって文字列になる
+                filePath: string;
+                thumbnailId: apid.ThumbnailId | null;
+            }>();
+        });
+
+        // 行は開始時刻の新しい順なので、ディレクトリごとに最初の行が最も新しい番組になる
+        const directories = new Map<string, { item: apid.RecordedDirectoryListItem; recordedIds: Set<number> }>();
+        for (const row of rows) {
+            const directory = getRecordedDirectory(row.filePath);
+            if (directory === null) {
+                continue;
+            }
+
+            let entry = directories.get(directory);
+            if (typeof entry === 'undefined') {
+                entry = {
+                    item: { directory: directory, cnt: 0, latestStartAt: Number(row.startAt) },
+                    recordedIds: new Set(),
+                };
+                directories.set(directory, entry);
+            }
+            entry.recordedIds.add(row.id);
+            entry.item.cnt = entry.recordedIds.size;
+            if (typeof entry.item.thumbnailId === 'undefined' && row.thumbnailId !== null) {
+                entry.item.thumbnailId = row.thumbnailId;
+            }
+        }
+
+        return [...directories.values()].map(entry => entry.item);
+    }
+
+    /**
+     * 指定した保存先内ディレクトリの直下にファイルを持つ録画の id を返す
+     * DB の照合順序では別のディレクトリ名が同じと判定され得るため、比較は DB で行わない
+     * @param directory: string
+     * @return Promise<apid.RecordedId[]>
+     */
+    private async findDirectoryRecordedIds(directory: string): Promise<apid.RecordedId[]> {
+        const connection = await this.op.getConnection();
+
+        const queryBuilder = connection
+            .getRepository(VideoFile)
+            .createQueryBuilder('videoFile')
+            .select('videoFile.recordedId', 'recordedId')
+            .addSelect('videoFile.filePath', 'filePath');
+        const rows = await this.promieRetry.run(() => {
+            return queryBuilder.getRawMany<{ recordedId: apid.RecordedId; filePath: string }>();
+        });
+
+        return [...new Set(rows.filter(r => getRecordedDirectory(r.filePath) === directory).map(r => r.recordedId))];
     }
 
     /**

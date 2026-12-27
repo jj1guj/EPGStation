@@ -74,6 +74,7 @@ const scheduling: readonly RouteContract[] = [
 const recorded: readonly RouteContract[] = [
     { file: 'recorded', methods: ['get', 'post'] },
     { file: 'recorded/cleanup', methods: ['post'] },
+    { file: 'recorded/directories', methods: ['get'] },
     { file: 'recorded/options', methods: ['get'] },
     { file: 'recorded/{recordedId}', methods: ['get', 'del'] },
     { file: 'recorded/{recordedId}/encode', methods: ['del'] },
@@ -622,7 +623,7 @@ describe('Service Interface public contract [SI-2.1/SI-2.2/SI-2.3]', () => {
         [
             'recorded/video/thumbnail/drop-log/tag',
             recorded,
-            '33b1c5b2a9f5293d99e4021d7b35f56af99cd1b1973dcfc9667a71b7ef7684c1',
+            '59e74ed728aa696874267e607d9574357f81ab85aea6aec0be60a5061b9362a3',
         ],
         ['encode/storage/stream', media, '1f837c5e4db017f276e471accf47096cdb3dbf7a866378e08f126e0dfc4b87ce'],
     ] as const)(

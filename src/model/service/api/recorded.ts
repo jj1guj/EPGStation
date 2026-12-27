@@ -6,7 +6,7 @@ import * as api from '../api.js';
 
 /**
  * `GET /recorded` ハンドラ。query の各種絞り込み条件（offset / limit / isReverse / ruleId /
- * channelId / genre / keyword / hasOriginalFile）から検索条件を組み立て、
+ * channelId / genre / keyword / hasOriginalFile / directory）から検索条件を組み立て、
  * `IRecordedApiModel#gets` で録画一覧を返す。
  */
 export const get: Operation = async (req, res) => {
@@ -39,6 +39,9 @@ export const get: Operation = async (req, res) => {
         }
         if (typeof req.query.hasOriginalFile !== 'undefined') {
             option.hasOriginalFile = req.query.hasOriginalFile as any;
+        }
+        if (typeof req.query.directory === 'string') {
+            option.directory = req.query.directory;
         }
 
         api.responseJSON(res, 200, await recordedApiModel.gets(option));
@@ -78,6 +81,9 @@ get.apiDoc = {
         },
         {
             $ref: '#/components/parameters/QueryHasOriginalFile',
+        },
+        {
+            $ref: '#/components/parameters/QueryDirectory',
         },
     ],
     responses: {

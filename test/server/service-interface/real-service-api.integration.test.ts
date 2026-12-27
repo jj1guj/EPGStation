@@ -43,7 +43,11 @@ const launch = async (
         tunerPort: stub.port,
     });
     operators.push(operator);
-    await waitFor(() => serviceAnswers(operator.servicePort), 'the Service API', () => operator.stdout());
+    await waitFor(
+        () => serviceAnswers(operator.servicePort),
+        'the Service API',
+        () => operator.stdout(),
+    );
     return operator;
 };
 
@@ -173,7 +177,9 @@ describe('[SI-3.4] both Rule creation routes accept the same body and answer 201
         expect(Object.keys(first.body as object)).toEqual(['ruleId']);
         expect(Object.keys(second.body as object)).toEqual(['ruleId']);
         expect(new Set(ids).size).toBe(2);
-        const rows = await withDatabase(operator.root, database => database.prepare('SELECT id FROM rule ORDER BY id').all());
+        const rows = await withDatabase(operator.root, database =>
+            database.prepare('SELECT id FROM rule ORDER BY id').all(),
+        );
         expect(rows).toEqual(ids.map(id => ({ id })));
     }, 60_000);
 });
@@ -182,7 +188,9 @@ describe('[SI-3.5] POST /api/recording/resettimer needs no body and answers 200 
     it('accepts a request with neither body nor content type', async () => {
         const operator = await launch();
 
-        const response = await fetch(loopbackUrl(operator.servicePort, '/api/recording/resettimer'), { method: 'POST' });
+        const response = await fetch(loopbackUrl(operator.servicePort, '/api/recording/resettimer'), {
+            method: 'POST',
+        });
 
         expect(response.status).toBe(200);
         expect(response.headers.get('content-type')).toContain('application/json');
@@ -243,3 +251,52 @@ setInterval(() => process.stdout.write(Buffer.alloc(188, 0x47)), 100);
     }, 60_000);
 });
 
+describe('[SI-2.1] GET /api/recorded/directories and the directory filter of GET /api/recorded (real Service and SQLite)', () => {
+    it('lists the directories and returns the recorded programs of one of them, oldest first', async () => {
+        const operator = await launch();
+        await withDatabase(operator.root, database => {
+            for (const [id, filePath] of [
+                [1, '落語・園芸/1.ts'],
+                [2, '落語・園芸/2.ts'],
+                [3, 'anime/a & b/3.ts'],
+                [4, '4.ts'],
+            ] as const) {
+                const startAt = 1_800_000_000_000 + id * hour;
+                database
+                    .prepare(
+                        'INSERT INTO recorded (id, channelId, startAt, endAt, duration, name, halfWidthName, isRecording) VALUES (?, 1, ?, ?, 1800000, ?, ?, 0)',
+                    )
+                    .run(id, startAt, startAt + 1_800_000, `program-${id}`, `program-${id}`);
+                database
+                    .prepare(
+                        'INSERT INTO video_file (id, parentDirectoryName, filePath, type, name, size, recordedId) VALUES (?, ?, ?, ?, ?, 4, ?)',
+                    )
+                    .run(id, 'synthetic', filePath, 'ts', 'ts', id);
+            }
+        });
+
+        const directories = await fetchJson(operator.servicePort, '/api/recorded/directories');
+        expect(directories.status).toBe(200);
+        expect(directories.body).toEqual({
+            directories: [
+                { directory: 'anime/a & b', cnt: 1, latestStartAt: 1_800_000_000_000 + 3 * hour },
+                { directory: '落語・園芸', cnt: 2, latestStartAt: 1_800_000_000_000 + 2 * hour },
+            ],
+        });
+
+        const find = async (query: Record<string, string>) => {
+            const { body, status } = await fetchJson(
+                operator.servicePort,
+                `/api/recorded?${new URLSearchParams({ isHalfWidth: 'false', ...query }).toString()}`,
+            );
+            expect(status).toBe(200);
+            const { records, total } = body as { records: { id: number }[]; total: number };
+            return [records.map(item => item.id), total];
+        };
+        expect(await find({ directory: '落語・園芸', isReverse: 'true' })).toEqual([[1, 2], 2]);
+        expect(await find({ directory: '落語・園芸', isReverse: 'true', limit: '1', offset: '1' })).toEqual([[2], 2]);
+        expect(await find({ directory: '落語・園芸' })).toEqual([[2, 1], 2]);
+        expect(await find({ directory: 'anime/a & b' })).toEqual([[3], 1]);
+        expect(await find({})).toEqual([[4, 3, 2, 1], 4]);
+    }, 60_000);
+});

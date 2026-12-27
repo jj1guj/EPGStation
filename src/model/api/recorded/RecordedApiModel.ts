@@ -83,6 +83,14 @@ export default class RecordedApiModel implements IRecordedApiModel {
     }
 
     /**
+     * 録画ファイルが置かれている保存先内ディレクトリの一覧を取得する
+     * @return Promise<apid.RecordedDirectories>
+     */
+    public async getDirectoryList(): Promise<apid.RecordedDirectories> {
+        return { directories: await this.recordedDB.findDirectoryList() };
+    }
+
+    /**
      *
      * @param recordedId: ReserveId
      * @return Promise<void>
