@@ -2,6 +2,7 @@ import type { MutableRefObject } from 'react'
 import { useEffect, useRef } from 'react'
 import Hls from 'hls.js'
 import Mpegts from 'mpegts.js'
+import { attachHlsRecovery } from '../playbackHlsRecovery'
 import type { PlaybackSubtitleAdapter } from '../playbackSubtitle'
 import {
   attachHlsSubtitleMetadataBridge,
@@ -41,6 +42,7 @@ export function usePlaybackMediaSources({
       hls: hls as unknown as HlsMetadataEventSource,
       getSubtitleAdapter: () => subtitleAdapterRef.current,
     })
+    const detachRecovery = attachHlsRecovery(hls, video)
     hls.attachMedia(video)
     hls.loadSource(effectiveMediaUrl)
     hls.once(Hls.Events.MANIFEST_PARSED, () => {
@@ -51,6 +53,7 @@ export function usePlaybackMediaSources({
 
     return () => {
       detachSubtitleBridge()
+      detachRecovery()
       hls.destroy()
       // React always runs this cleanup before this effect can run again for a new hls
       // instance, and hlsPlayerRef is only ever written inside this effect -- so it is

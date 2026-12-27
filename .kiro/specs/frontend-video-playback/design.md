@@ -141,6 +141,7 @@ client/src/
 - `playbackLiveWindow.ts` / `hooks/useLiveSeekWindow.ts` — live HLS の巻き戻し範囲（10a）。前者は hls.js の playlist 情報または `video.seekable` から範囲を求め、段階的に進む範囲を滑らかにする（`createLiveWindowStabilizer`）pure helper、後者は再生中の player から 1 秒ごとと `timeupdate` ごとに範囲を読み直す hook。hls.js は live の `video.seekable` の始点を playlist に合わせて動かさないため、hls.js で再生しているときは hls.js の `latestLevelDetails` と `liveSyncPosition` を使う。
 - `playbackCompanionAudio.ts` / `hooks/usePlaybackCompanionAudio.ts` — iPhone・iPad で音声を鳴らす `<audio>` と、それに追従する mute した `<video>` の同期（要求 6）。前者は同期の規則を持つ `CompanionAudio`、後者は対象の判定、media URL ごとの装着と解除。
 - `hooks/usePlaybackMediaSession.ts` — 音声要素で再生している間の Media Session（要求 6 の 8）。
+- `playbackHlsRecovery.ts` — hls.js の再生が止まったまま戻らない状態の検出と復帰（10c）。hls.js 自身は、data が途切れずに続いている場合の停止と fatal error からは復帰せず、壊れた fragment は読み直し続ける。
 - `platformDetection.ts` — mobile platform 判定（`detectMobilePlatform`）、iPhone 判定（`detectIPhonePlatform`）、iPad 判定（`detectIPadPlatform`）。
 - `recordedWatchRequests.ts` — 録画済み watch 情報の query key。
 - `index.ts` — 他 feature が使う公開 export。
