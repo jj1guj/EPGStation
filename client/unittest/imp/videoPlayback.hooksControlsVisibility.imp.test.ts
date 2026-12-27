@@ -218,4 +218,77 @@ describe('usePlaybackControlsVisibility contract', () => {
 
     expect(result.current.controlsVisible).toBe(false)
   })
+
+  describe('[AC 4.16a] on mobile', () => {
+    function setupMobile(isPaused = false) {
+      vi.useFakeTimers()
+      const { result } = renderHook(() =>
+        usePlaybackControlsVisibility({
+          initialControlsVisible: false,
+          areControlsBlocked: false,
+          isPaused,
+          isPausedRef: ref(isPaused),
+          isMobilePlatform: true,
+        }),
+      )
+      const wrap = document.createElement('div')
+      const button = document.createElement('button')
+      wrap.appendChild(button)
+      const wait = (ms: number) => act(() => vi.advanceTimersByTime(ms))
+      const tap = () =>
+        act(() => {
+          result.current.handlePointerDown(makePointerEvent(wrap, wrap))
+          result.current.handlePointerUp(makePointerEvent(wrap, wrap))
+        })
+      const press = () =>
+        act(() => result.current.handlePointerDown(makePointerEvent(button, wrap)))
+      const release = () =>
+        act(() => result.current.handlePointerUp(makePointerEvent(button, wrap)))
+
+      return { result, wait, tap, press, release }
+    }
+
+    it('hides the controls 3000ms after the tap that showed them', () => {
+      const { result, wait, tap } = setupMobile()
+      tap()
+      wait(2900)
+      expect(result.current.controlsVisible).toBe(true)
+      wait(100)
+      expect(result.current.controlsVisible).toBe(false)
+    })
+
+    it('counts again from the last use of a control', () => {
+      const { result, wait, tap, press, release } = setupMobile()
+      tap()
+      wait(2000)
+      press()
+      // A drag longer than the timeout.
+      wait(4000)
+      release()
+      expect(result.current.controlsVisible).toBe(true)
+      wait(2900)
+      expect(result.current.controlsVisible).toBe(true)
+      wait(100)
+      expect(result.current.controlsVisible).toBe(false)
+    })
+
+    it('does not let an earlier tap hide controls shown again later', () => {
+      const { result, wait, tap } = setupMobile()
+      tap()
+      wait(1000)
+      tap()
+      expect(result.current.controlsVisible).toBe(false)
+      wait(1000)
+      tap()
+      wait(1500)
+      expect(result.current.controlsVisible).toBe(true)
+    })
+
+    it('keeps the controls while paused', () => {
+      const { result, wait, tap } = setupMobile(true)
+      tap()
+      wait(10_000)
+      expect(result.current.controlsVisible).toBe(true)
+    })
+  })
 })

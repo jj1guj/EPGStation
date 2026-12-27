@@ -80,12 +80,28 @@ export function usePlaybackControlsVisibility({
     revealControls()
   }
 
+  /** On mobile there is no pointer movement, so using a control keeps the controls visible. */
+  const keepControlsForInteraction = () => {
+    if (!isMobilePlatform || areControlsBlocked) {
+      return
+    }
+    setControlsVisible(true)
+    scheduleControlsHide()
+  }
+
+  const handlePointerUp = (event: PointerEvent<HTMLElement>) => {
+    if (isInteractiveShortcutTarget(event.target)) {
+      keepControlsForInteraction()
+    }
+  }
+
   const handlePointerDown = (event: PointerEvent<HTMLElement>) => {
     if (areControlsBlocked) {
       return
     }
 
     if (event.target !== event.currentTarget && isInteractiveShortcutTarget(event.target)) {
+      keepControlsForInteraction()
       return
     }
 
@@ -93,6 +109,11 @@ export function usePlaybackControlsVisibility({
       const nextVisible = !controlsVisible
       setControlsVisible(nextVisible)
       setIsCursorHidden(!nextVisible && !isPaused)
+      if (nextVisible) {
+        scheduleControlsHide()
+      } else {
+        clearControlsHideTimer()
+      }
       return
     }
 
@@ -119,6 +140,7 @@ export function usePlaybackControlsVisibility({
     handleMouseMove,
     handlePointerMove,
     handlePointerDown,
+    handlePointerUp,
     handleMouseLeave,
   }
 }

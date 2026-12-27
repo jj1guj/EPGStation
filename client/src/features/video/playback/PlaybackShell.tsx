@@ -313,6 +313,7 @@ export function PlaybackPlayerContainer({
       onMouseMove={controls.handleMouseMove}
       onPointerDown={controls.handlePointerDown}
       onPointerMove={controls.handlePointerMove}
+      onPointerUp={controls.handlePointerUp}
       ref={playerRef}
       tabIndex={0}
     >

@@ -512,7 +512,8 @@ idle になったら controls と cursor を隠す。mouseleave でも再生中�
 無視する、など）は設けない。Android
 / coarse pointer 環境は mousemove / mouseleave 自動 hide contract の対象外とし、`toggleControl`
 と同じく player 背景または control 外周の tap で controls 表示を toggle する。button、slider、menu、input など interactive
-control 上の tap は toggle に伝播させない（`isInteractiveShortcutTarget`）。
+control 上の tap は toggle に伝播させない（`isInteractiveShortcutTarget`）。再生中は tap で表示したときに 3000ms の hide timer を始め、interactive
+control の pointerdown と pointerup で数え直す。
 
 420px 以下の narrow viewport では playback speed controls、bottom play button、volume slider を非表示にする。center
 play/pause、seek bar、time、subtitle、PiP、fullscreen は表示条件を満たす限り維持し、horizontal overflow を出さない。
