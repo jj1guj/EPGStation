@@ -53,6 +53,13 @@ export interface RecordedListResponse {
   total: number
 }
 
+export interface RecordedDirectoryItem {
+  directory: string
+  count: number
+  latestStartAt: number
+  thumbnailId?: number
+}
+
 export interface RecordedSearchOptionItem {
   id: number
   name: string
@@ -86,6 +93,9 @@ export interface RecordedApiRepository {
     request: RecordedListRequest,
   ): Promise<FeatureResult<RecordedListResponse, 'recorded-fetch-failed'>>
   fetchRecordedOptions(): Promise<FeatureResult<RecordedSearchOptions, 'recorded-options-failed'>>
+  fetchRecordedDirectories(): Promise<
+    FeatureResult<readonly RecordedDirectoryItem[], 'recorded-directories-failed'>
+  >
   fetchRecordedUploadOptions?(): Promise<
     FeatureResult<RecordedSearchOptions, 'recorded-options-failed'>
   >

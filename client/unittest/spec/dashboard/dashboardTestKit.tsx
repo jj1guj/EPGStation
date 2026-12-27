@@ -77,6 +77,7 @@ export function createDashboardRepository(): DashboardApiRepository {
 export function createRecordedRepository(): RecordedApiRepository {
   return {
     fetchRecorded: vi.fn(async () => ({ ok: true as const, value: { records: [], total: 0 } })),
+    fetchRecordedDirectories: vi.fn(async () => ({ ok: true as const, value: [] })),
     fetchRecordedOptions: vi.fn(async () => ({
       ok: true as const,
       value: { channels: [], genres: [] },

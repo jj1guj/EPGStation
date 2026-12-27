@@ -6,7 +6,11 @@ import {
   GUIDE_SCHEDULE_QUERY_KEY,
 } from '@/features/guide/guideRequests'
 import { ONAIR_QUERY_KEY, ONAIR_WATCH_INFO_QUERY_KEY } from '@/features/onair'
-import { RECORDED_DETAIL_QUERY_KEY, RECORDED_QUERY_KEY } from '@/features/recorded/recordedRequests'
+import {
+  RECORDED_DETAIL_QUERY_KEY,
+  RECORDED_DIRECTORIES_QUERY_KEY,
+  RECORDED_QUERY_KEY,
+} from '@/features/recorded/recordedRequests'
 import { RECORDING_QUERY_KEY } from '@/features/recording'
 import { RESERVES_QUERY_KEY } from '@/features/reserves/reservesRequests'
 import { SEARCH_RULE_QUERY_KEY } from '@/features/search/rule'
@@ -19,6 +23,7 @@ export const REALTIME_UPDATE_STATUS_QUERY_KEYS = [
   ONAIR_QUERY_KEY,
   ONAIR_WATCH_INFO_QUERY_KEY,
   RECORDED_QUERY_KEY,
+  RECORDED_DIRECTORIES_QUERY_KEY,
   RECORDED_DETAIL_QUERY_KEY,
   RECORDED_WATCH_INFO_QUERY_KEY,
   RECORDING_QUERY_KEY,
@@ -37,6 +42,7 @@ export const REALTIME_RECONNECT_QUERY_KEYS = [
   ONAIR_QUERY_KEY,
   ONAIR_WATCH_INFO_QUERY_KEY,
   RECORDED_QUERY_KEY,
+  RECORDED_DIRECTORIES_QUERY_KEY,
   RECORDED_DETAIL_QUERY_KEY,
   RECORDED_WATCH_INFO_QUERY_KEY,
   RECORDING_QUERY_KEY,

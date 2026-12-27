@@ -181,6 +181,15 @@ export function formatRecordedDetailTime(item: RecordedListItem): string {
   return `${start} ~ ${end} (${duration} m)`
 }
 
+export function formatRecordedDate(time: number): string {
+  return new Intl.DateTimeFormat('ja-JP', {
+    timeZone: 'Asia/Tokyo',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(time)
+}
+
 export function formatRecordedListTime(item: RecordedListItem): string {
   return formatRecordedDetailTime(item)
 }

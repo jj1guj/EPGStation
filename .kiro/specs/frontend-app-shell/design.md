@@ -152,7 +152,7 @@ client/src/
 │   │   ├── AppRoutes.tsx          # Routes 本体と unknown route の placeholder
 │   │   ├── routeProps.ts          # route table が受け取る props
 │   │   ├── broadcastRoutes.tsx    # `/`、`/guide`、`/guide/setting`、`/onair`、`/onair/watch`
-│   │   ├── recordedRoutes.tsx     # `/recorded`、`/recorded/detail/:id`、`/recorded/watch`、`/recorded/streaming/:videoFileId`
+│   │   ├── recordedRoutes.tsx     # `/recorded`、`/recorded/playlists`、`/recorded/detail/:id`、`/recorded/watch`、`/recorded/streaming/:videoFileId`
 │   │   └── managementRoutes.tsx   # `/recorded/upload`、`/recording`、`/encode`、`/reserves`、`/reserves/manual`、`/search`、`/rule`、`/storages`、`/settings`
 │   ├── navigation/
 │   │   ├── index.ts               # barrel
@@ -359,6 +359,7 @@ Shell の中央 invalidation 定義へ集約する。`updateStatus` は特定操
 | `updateStatus`                      | `onair/broadcasting`                 | On Air list と reserve state                                          |
 | `updateStatus`                      | `onair/watch-info`                   | On Air watch info card                                                |
 | `updateStatus`                      | `recorded/list`                      | Recorded list/card/table                                              |
+| `updateStatus`                      | `recorded/directories`               | 再生リスト一覧                                                          |
 | `updateStatus`                      | `recorded/detail`                    | Recorded detail、video files、encode追加、thumbnail/protect state     |
 | `updateStatus`                      | `video-playback/recorded-watch-info` | Recorded watch/streaming info card                                    |
 | `updateStatus`                      | `recording/list`                     | Recording list                                                        |
@@ -390,6 +391,7 @@ navigation、Vite HMR full reload には依存してはならない。
 | `connect after disconnect` | `onair/broadcasting`                 | On Air list と reserve state                                          |
 | `connect after disconnect` | `onair/watch-info`                   | On Air watch info card                                                |
 | `connect after disconnect` | `recorded/list`                      | Recorded list/card/table                                              |
+| `connect after disconnect` | `recorded/directories`               | 再生リスト一覧                                                          |
 | `connect after disconnect` | `recorded/detail`                    | Recorded detail、video files、encode追加、thumbnail/protect state     |
 | `connect after disconnect` | `video-playback/recorded-watch-info` | Recorded watch/streaming info card                                    |
 | `connect after disconnect` | `recording/list`                     | Recording list                                                        |

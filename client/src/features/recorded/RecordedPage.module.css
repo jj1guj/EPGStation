@@ -49,6 +49,18 @@
   content: '\F01D9';
 }
 
+.titleBarIcon[data-recorded-title-icon='playlists']::before {
+  content: '\F0411';
+}
+
+.titleBarIcon[data-recorded-title-icon='oldest-first']::before {
+  content: '\F1547';
+}
+
+.titleBarIcon[data-recorded-title-icon='newest-first']::before {
+  content: '\F1548';
+}
+
 .state {
   padding: 24px 8px;
 }
@@ -160,6 +172,11 @@
 
 .card {
   position: relative;
+}
+
+.playlistCard {
+  color: inherit;
+  text-decoration: none;
 }
 
 .selectedCard {

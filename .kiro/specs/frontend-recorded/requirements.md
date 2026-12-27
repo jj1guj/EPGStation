@@ -103,6 +103,13 @@ Recorded は録画済み一覧、詳細、watch/streaming/upload への入口を
     12 と同じ結果になる。
 16. settings の `isEnableExtendedPagination` が true のとき、Recorded list は上記 15 の従来 pagination に代えて、共有 component `AppPagination`（`frontend-app-shell` 要求 8.49）を通じて拡張 pagination（`frontend-app-shell` 要求 8.33-8.47）を表示する。false（default）のときは上記 15 の従来 pagination を変えずに表示する。page の移動は同じ `?page=` query の更新で行い、edit mode の保持など pagination 移動時の扱い（要求 1 の他の AC）も拡張・従来で変わらない。
 
+17. list route query の `directory` は空でない string として、`isReverse` は string `true` のとき true として fetch option
+    に反映する。`directory` があるとき、title は `録画済み` に代えてその値を表示する。
+18. `directory` があるとき、title bar に並び順の button を表示する。button の名前は、古い順（`isReverse=true`）の間は
+    `新しい順に並べ替え`、新しい順の間は `古い順に並べ替え` とする。押すと `directory` などの絞り込みを保ったまま並び順を切り替
+    え、page を 1 に戻す。
+19. 録画検索から検索すると、`directory` と `isReverse` を外し、録画済み全体を対象にする。
+
 ### 要求 2: Recorded list actions
 
 **目的:** ユーザーとして、録画済み item に対して削除、保護、検索、cleanup を実行したい。
@@ -525,3 +532,20 @@ Recorded は録画済み一覧、詳細、watch/streaming/upload への入口を
    token を継承し、white table surface や black cell foreground を残してはならない。
 6. Recorded upload form（`/recorded/upload`）の required label、select、date dialog、video file control の light/dark
    theme での見た目は `frontend-storages-upload` の要求 4（dark theme coverage）が所有し、本 spec は規定しない。
+
+### 要求 6: 再生リスト一覧
+
+**目的:** ユーザーとして、同じ保存先内ディレクトリに録画した番組を、ひとまとまりの再生リストとして見つけて順番に見たい。
+
+#### 受け入れ条件
+
+1. Recorded list の title bar に `再生リスト` button を表示し、押すと `/recorded/playlists` へ移動する。
+2. `/recorded/playlists` を表示するとき、EPGStation フロントエンドは title `再生リスト` を表示し、`GET /recorded/directories`
+   の結果を API の順で並べる。
+3. 各項目は、サムネイル、ディレクトリ名、件数（`<件数>件`）、最も新しい番組の放送日（`最新: YYYY/MM/DD`）を表示する。サムネイ
+   ルがない、または load に失敗したときは no-image asset を表示する。
+4. 項目は link とし、`/recorded?directory=<ディレクトリ名>&isReverse=true`（放送日の古い順）を開く。
+5. 1 件もないとき、`サブディレクトリに保存された録画はありません` を表示する。
+6. 取得に失敗したとき、`再生リストの取得に失敗` を snackbar と画面に表示する。
+7. Socket.IO の `updateStatus` と再接続で一覧を取得し直す。
+8. 616px 以上では large card の grid、616px 未満では small card の list を表示する。settings の table 表示は適用しない。

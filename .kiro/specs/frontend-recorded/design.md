@@ -22,7 +22,7 @@
 
 ### この仕様が所有するもの
 
-- `/recorded`、`/recorded/detail/:id`、Recorded list/detail menu/dialog、protect/delete/cleanup、encode/kodi/drop log、watch/streaming/upload への handoff。
+- `/recorded`、`/recorded/playlists`、`/recorded/detail/:id`、Recorded list/detail menu/dialog、protect/delete/cleanup、encode/kodi/drop log、watch/streaming/upload への handoff。
 - requirements に明記された route/query/API/localStorage/action/snackbar/dialog/menu behavior。
 - 本 spec 配下の PageController、QueryController、ApiRepository、ActionController、DialogCoordinator、StorageAdapter の責務境界。
 
@@ -94,6 +94,7 @@ graph TB
 
 - `RecordedPage.tsx` — `/recorded` route root。query と settings から request / query key を組み立て、一覧、pagination（共有の `AppPagination` が `isEnableExtendedPagination` で拡張 pagination と `LegacyPagination` を選ぶ）、edit mode、dialog を composition する。
 - `RecordedDetailPage.tsx` — `/recorded/detail/:id` route root。
+- `RecordedPlaylistsPage.tsx` — `/recorded/playlists` route root。保存先内ディレクトリの一覧を card の link で並べ、`RecordedPage` へ `directory` と `isReverse=true` を渡す。
 - `recordedPageProps.ts` — 両 page が受け取る props 型。
 - `index.ts` — 共有 component（`RecordedItemMenu`、`RecordedDeleteDialog`、`RecordedBulkDeleteDialog`、`AddEncodeDialog`）と bulk delete action の export。
 - `components/` — `RecordedListTitleBar`、`RecordedListItemView`、`RecordedItemMenu`、`RecordedDeleteDialogs`、`AddEncodeDialog`、`RecordedSearchDialog`、`RecordedCleanupDialog`、`RecordedDownloadDialog`、`RecordedStreamSelectDialog`、`RecordedDetailVideoFileMenu`、`RecordedDetailMoreMenu`、`SendVideoFileToKodiDialog`、`RecordedPlainDialog`。
@@ -128,11 +129,12 @@ Flow は route/query/API/localStorage 境界で validation し、UI component �
 
 | 要件 | 概要 | コンポーネント | インターフェース | フロー |
 |-------------|---------|------------|------------|-------|
-| 1.1-1.15 | Recorded list | PageController, QueryController, ApiRepository, StorageAdapter | State / Service / API | list route/fetch/render flow |
+| 1.1-1.19 | Recorded list | PageController, QueryController, ApiRepository, StorageAdapter | State / Service / API | list route/fetch/render flow |
 | 2.1-2.37 | Recorded list actions | ActionController, DialogCoordinator, QueryController, ApiRepository, StorageAdapter | State / Service / API | menu/dialog/action flow |
 | 3.1-3.35 | Recorded detail | PageController, QueryController, ApiRepository, ActionController, DialogCoordinator, StorageAdapter | State / Service / API | detail fetch/menu/dialog/handoff flow |
 | 4.1-4.10 | playback/upload handoff | QueryController, ActionController, StorageAdapter | State / Service | playback/upload route handoff flow |
 | 5.1-5.6 | detail dialog と playback handoff の契約 | DialogCoordinator, ActionController | State / Service | detail dialog / playback handoff flow |
+| 6.1-6.8 | 再生リスト一覧 | PageController, QueryController, ApiRepository | State / Service / API | list route/fetch/render flow |
 
 ## コンポーネントとインターフェース
 
@@ -228,8 +230,9 @@ Flow は route/query/API/localStorage 境界で validation し、UI component �
 
 | メソッド | エンドポイント | リクエスト | レスポンス | エラー |
 |--------|----------|---------|----------|--------|
-| GET | /recorded | filters/limit/offset/isHalfWidth | recorded list | 録画データ取得に失敗 |
+| GET | /recorded | filters（`directory` を含む）/limit/offset/isHalfWidth/isReverse | recorded list | 録画データ取得に失敗 |
 | GET | /recorded/options | none | search option lists | 録画検索オプションの取得に失敗 |
+| GET | /recorded/directories | none | `{ directories: [{ directory, cnt, latestStartAt, thumbnailId? }] }` | 再生リストの取得に失敗 |
 | GET | /rules/keyword | limit=1000 and optional keyword | rule keyword items | search option failure snackbar |
 | GET | /rules/:ruleId | none | rule detail for search menu completion | failure is logged and not surfaced as snackbar |
 | GET | /recorded/:id | isHalfWidth | recorded detail | API failure shows 録画データ取得に失敗; invalid id is controlled route error |
@@ -329,7 +332,7 @@ consumer は component ごとに分ける。Dashboard は `RecordedItemMenu` を
 
 ## データモデル
 
-- `RecordedListQuery`: `keyword` string、`ruleId/channelId/genre` number、`hasOriginalFile` boolean、`page` positive integer、`timestamp` ignored。
+- `RecordedListQuery`: `keyword` string、`ruleId/channelId/genre` number、`hasOriginalFile` boolean、`directory` string、`isReverse` boolean、`page` positive integer、`timestamp` ignored。
 - `RecordedSearchOptions`: `/recorded/options` と `/rules/keyword` の結果を合成した search menu state。
 - `RecordedResponsiveState`: `{ mode: 'table' | 'largeCard' | 'smallCard', columnCount, paginationMode }`。
 - `RecordedDeleteResult`: `{ allFilesDeleted, deletedVideoFileIds }`。detail では `allFilesDeleted=true` で戻る。

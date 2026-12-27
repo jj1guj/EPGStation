@@ -1,4 +1,5 @@
 import {
+  RECORDED_DIRECTORIES_FAILURE_MESSAGE,
   RECORDED_FAILURE_MESSAGE,
   RECORDED_RULE_KEYWORDS_FAILURE_MESSAGE,
   RECORDED_SEARCH_OPTIONS_FAILURE_MESSAGE,
@@ -15,6 +16,7 @@ import type {
 } from './api/recordedApiTypes'
 import {
   SEARCH_OPTION_GENRE_NAMES,
+  adaptRecordedDirectories,
   adaptRecordedSearchOptions,
   adaptRecordedUploadCreatedResponse,
   adaptRuleDetail,
@@ -121,6 +123,20 @@ export function createFetchRecordedApiRepository(
       }
 
       return { ok: true, value: options }
+    },
+
+    async fetchRecordedDirectories() {
+      const directories = adaptRecordedDirectories(
+        await fetchJson(fetcher, joinEndpoint(basePath, '/recorded/directories')),
+      )
+
+      return directories === null
+        ? {
+            ok: false,
+            error: 'recorded-directories-failed',
+            message: RECORDED_DIRECTORIES_FAILURE_MESSAGE,
+          }
+        : { ok: true, value: directories }
     },
 
     async fetchRecordedUploadOptions() {

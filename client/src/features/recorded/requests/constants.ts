@@ -1,6 +1,8 @@
 export const RECORDED_QUERY_KEY = ['recorded', 'list'] as const
+export const RECORDED_DIRECTORIES_QUERY_KEY = ['recorded', 'directories'] as const
 export const RECORDED_DETAIL_QUERY_KEY = ['recorded', 'detail'] as const
 export const RECORDED_FAILURE_MESSAGE = '録画データ取得に失敗'
+export const RECORDED_DIRECTORIES_FAILURE_MESSAGE = '再生リストの取得に失敗'
 export const RECORDED_SEARCH_OPTIONS_FAILURE_MESSAGE = '録画検索オプションの取得に失敗'
 export const RECORDED_RULE_KEYWORDS_FAILURE_MESSAGE = 'ルール情報取得に失敗'
 export const SEND_VIDEO_FILE_SELECT_HOST_SETTING_STORAGE_KEY = 'SendVideoFileSelectHostSetting'

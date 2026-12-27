@@ -17,6 +17,26 @@ export function buildRecordedPageSearch({
   return `?${parameters.toString()}`
 }
 
+/** The recorded list of one directory, oldest broadcast first. */
+export function buildRecordedDirectoryPath(directory: string): string {
+  return buildPath('/recorded', new URLSearchParams({ directory, isReverse: 'true' }))
+}
+
+/** Switches the list between oldest first and newest first, from the first page. */
+export function buildRecordedOrderSearch(search: string): string {
+  const parameters = new URLSearchParams(search)
+  const isReverse = parameters.get('isReverse') === 'true'
+
+  parameters.delete('timestamp')
+  parameters.delete('page')
+  parameters.delete('isReverse')
+  if (!isReverse) {
+    parameters.set('isReverse', 'true')
+  }
+
+  return `?${parameters.toString()}`
+}
+
 export function createRecordedQueryKey({
   settings,
   search,

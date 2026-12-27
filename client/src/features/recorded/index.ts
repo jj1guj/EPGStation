@@ -3,6 +3,7 @@ export { RecordedBulkDeleteDialog, RecordedDeleteDialog } from './components/Rec
 export { RecordedItemMenu } from './components/RecordedItemMenu'
 export { RecordedDetailPage } from './RecordedDetailPage'
 export { RecordedPage } from './RecordedPage'
+export { RecordedPlaylistsPage } from './RecordedPlaylistsPage'
 export type { RecordedPageProps } from './recordedPageProps'
 export {
   executeRecordedBulkDeleteAction,

@@ -10,6 +10,9 @@ import styles from '../RecordedPage.module.css'
 export interface RecordedListTitleBarProps {
   isEditMode: boolean
   editTitle: string
+  title: string
+  /** Order of the shown playlist; `undefined` outside a playlist, which has no order button. */
+  order: 'oldest-first' | 'newest-first' | undefined
   isNavigationOpen: boolean
   onNavigationClick: () => void
   onCloseEditMode: () => void
@@ -19,11 +22,15 @@ export interface RecordedListTitleBarProps {
   onEditStart: () => void
   onCleanupOpen: () => void
   onUploadClick: () => void
+  onPlaylistsClick: () => void
+  onOrderToggle: () => void
 }
 
 export function RecordedListTitleBar({
   isEditMode,
   editTitle,
+  title,
+  order,
   isNavigationOpen,
   onNavigationClick,
   onCloseEditMode,
@@ -33,6 +40,8 @@ export function RecordedListTitleBar({
   onEditStart,
   onCleanupOpen,
   onUploadClick,
+  onPlaylistsClick,
+  onOrderToggle,
 }: RecordedListTitleBarProps) {
   const [mainMenuAnchor, setMainMenuAnchor] = useState<HTMLElement | null>(null)
 
@@ -47,12 +56,32 @@ export function RecordedListTitleBar({
         />
       ) : (
         <TitleBar
-          title="録画済み"
+          title={title}
           isNavigationOpen={isNavigationOpen}
           navigationControlsId={SHELL_NAVIGATION_DRAWER_ID}
           onNavigationClick={onNavigationClick}
           rightActions={
             <>
+              {order === undefined ? undefined : (
+                <IconButton
+                  aria-label={order === 'oldest-first' ? '新しい順に並べ替え' : '古い順に並べ替え'}
+                  color="inherit"
+                  onClick={onOrderToggle}
+                >
+                  <span
+                    className={styles.titleBarIcon}
+                    data-recorded-title-icon={order}
+                    aria-hidden="true"
+                  />
+                </IconButton>
+              )}
+              <IconButton aria-label="再生リスト" color="inherit" onClick={onPlaylistsClick}>
+                <span
+                  className={styles.titleBarIcon}
+                  data-recorded-title-icon="playlists"
+                  aria-hidden="true"
+                />
+              </IconButton>
               <IconButton
                 aria-label="録画検索"
                 color="inherit"

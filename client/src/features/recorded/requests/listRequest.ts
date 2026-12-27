@@ -10,9 +10,19 @@ export interface RecordedListRequest {
   channelId?: number
   genre?: number
   hasOriginalFile?: boolean
+  directory?: string
+  isReverse?: boolean
 }
 
-const FILTER_QUERY_KEYS = ['keyword', 'ruleId', 'channelId', 'genre', 'hasOriginalFile'] as const
+const FILTER_QUERY_KEYS = [
+  'keyword',
+  'ruleId',
+  'channelId',
+  'genre',
+  'hasOriginalFile',
+  'directory',
+  'isReverse',
+] as const
 
 export function toggleVisibleRecordedSelection({
   currentSelectedIds,
@@ -79,6 +89,7 @@ export function buildRecordedListRequest({
   const channelId = parseIntegerFilter(parameters, 'channelId')
   const genre = parseIntegerFilter(parameters, 'genre')
   const hasOriginalFile = parameters.get('hasOriginalFile')
+  const directory = parameters.get('directory')
 
   if (keyword !== null) {
     request.keyword = keyword
@@ -94,6 +105,12 @@ export function buildRecordedListRequest({
   }
   if (hasOriginalFile === 'true') {
     request.hasOriginalFile = true
+  }
+  if (directory !== null && directory !== '') {
+    request.directory = directory
+  }
+  if (parameters.get('isReverse') === 'true') {
+    request.isReverse = true
   }
 
   return request

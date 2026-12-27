@@ -80,6 +80,7 @@ export function createRecordingRepository(): RecordingApiRepository {
         total: 0,
       },
     })),
+    fetchRecordedDirectories: vi.fn(async () => ({ ok: true as const, value: [] })),
     fetchRecordedOptions: vi.fn(),
     fetchRuleKeywords: vi.fn(),
     fetchRule: vi.fn(async () => ({

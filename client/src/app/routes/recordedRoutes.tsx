@@ -1,5 +1,9 @@
 import { Route } from 'react-router-dom'
-import { RecordedDetailPage, RecordedPage } from '../../features/recorded/RecordedPage'
+import {
+  RecordedDetailPage,
+  RecordedPage,
+  RecordedPlaylistsPage,
+} from '../../features/recorded/RecordedPage'
 import { RecordedStreamingWatchPage, RecordedWatchPage } from '../../features/video/playback'
 import {
   getIsRecordedEncodeEnabled,
@@ -37,6 +41,19 @@ export function recordedRoutes({
             encodeModes={getRecordedEncodeModes(activeServerConfig)}
             recordedDirectories={getRecordedDirectories(activeServerConfig)}
             recordedViewUrlScheme={getRecordedViewUrlScheme(activeServerConfig)}
+          />
+        }
+      />
+      <Route
+        path="/recorded/playlists"
+        element={
+          <RecordedPlaylistsPage
+            isNavigationOpen={drawerLayout.isDrawerOpen}
+            onNavigationClick={onNavigationClick}
+            settings={dashboardSettings}
+            viewportWidth={viewportWidth}
+            apiRepository={recordedApiRepository}
+            onFetchFailure={showSnackbar}
           />
         }
       />

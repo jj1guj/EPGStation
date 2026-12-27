@@ -13,6 +13,7 @@ import { useDeferredLoading } from '@/shared/useDeferredLoading'
 import { useMeasuredContainerWidth } from '@/shared/useMeasuredContainerWidth'
 import {
   buildRecordedListRequest,
+  buildRecordedOrderSearch,
   buildRecordedPageSearch,
   createRecordedQueryKey,
   formatRecordedFileSize,
@@ -21,6 +22,7 @@ import {
 import styles from './RecordedPage.module.css'
 
 export { RecordedDetailPage } from './RecordedDetailPage'
+export { RecordedPlaylistsPage } from './RecordedPlaylistsPage'
 export type { RecordedPageProps } from './recordedPageProps'
 import { RecordedSearchDialog } from './components/RecordedSearchDialog'
 import { recordedId, resolveRecordedLayout } from './lib/recordedFormat'
@@ -171,6 +173,14 @@ export function RecordedPage({
       <RecordedListTitleBar
         isEditMode={isEditMode}
         editTitle={editTitle}
+        title={request.directory ?? '録画済み'}
+        order={
+          request.directory === undefined
+            ? undefined
+            : request.isReverse === true
+              ? 'oldest-first'
+              : 'newest-first'
+        }
         isNavigationOpen={isNavigationOpen}
         onNavigationClick={onNavigationClick}
         onCloseEditMode={closeEditMode}
@@ -180,6 +190,13 @@ export function RecordedPage({
         onEditStart={() => setEditMode(true)}
         onCleanupOpen={() => setCleanupOpen(true)}
         onUploadClick={() => navigate('/recorded/upload')}
+        onPlaylistsClick={() => navigate('/recorded/playlists')}
+        onOrderToggle={() =>
+          navigate({
+            pathname: location.pathname,
+            search: buildRecordedOrderSearch(location.search),
+          })
+        }
       />
       <RecordedSearchDialog
         anchorEl={searchAnchor}

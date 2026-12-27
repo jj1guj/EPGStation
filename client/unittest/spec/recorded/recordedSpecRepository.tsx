@@ -36,6 +36,22 @@ export function createRecordedRepository(): RecordedApiRepository {
         genres: [{ id: 5, name: 'Synthetic genre' }],
       },
     })),
+    fetchRecordedDirectories: vi.fn(async () => ({
+      ok: true as const,
+      value: [
+        {
+          directory: '落語・園芸',
+          count: 28,
+          latestStartAt: new Date(2026, 11, 27, 5, 20).getTime(),
+          thumbnailId: 301,
+        },
+        {
+          directory: 'anime/a & b',
+          count: 1,
+          latestStartAt: new Date(2026, 0, 2, 0, 0).getTime(),
+        },
+      ],
+    })),
     fetchRuleKeywords: vi.fn(async () => ({
       ok: true as const,
       value: [{ id: 12, keyword: 'Synthetic rule' }],

@@ -212,6 +212,10 @@ describe('RecordedListTitleBar', () => {
         onEditStart={vi.fn()}
         onCleanupOpen={vi.fn()}
         onUploadClick={onUploadClick}
+        title="録画済み"
+        order={undefined}
+        onPlaylistsClick={vi.fn()}
+        onOrderToggle={vi.fn()}
       />,
     )
 

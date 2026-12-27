@@ -1,5 +1,6 @@
 import { isRecord } from './recordedAdapters'
 import type {
+  RecordedDirectoryItem,
   RecordedRuleDetail,
   RecordedRuleKeywordItem,
   RecordedSearchOptionItem,
@@ -118,6 +119,32 @@ export function adaptRecordedSearchOptions(
     channels: adaptSearchChannelOptions(value.channels ?? value.channelItems, channelIndex),
     genres: adaptSearchGenreOptions(value.genres ?? value.genreItems),
   }
+}
+
+export function adaptRecordedDirectories(value: unknown): RecordedDirectoryItem[] | null {
+  if (!isRecord(value) || !Array.isArray(value.directories)) {
+    return null
+  }
+
+  return value.directories.flatMap((item): RecordedDirectoryItem[] => {
+    if (
+      !isRecord(item) ||
+      typeof item.directory !== 'string' ||
+      typeof item.cnt !== 'number' ||
+      typeof item.latestStartAt !== 'number'
+    ) {
+      return []
+    }
+
+    return [
+      {
+        directory: item.directory,
+        count: item.cnt,
+        latestStartAt: item.latestStartAt,
+        thumbnailId: typeof item.thumbnailId === 'number' ? item.thumbnailId : undefined,
+      },
+    ]
+  })
 }
 
 export function adaptRuleKeywords(value: unknown): RecordedRuleKeywordItem[] | null {
