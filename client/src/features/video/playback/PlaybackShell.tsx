@@ -141,8 +141,9 @@ export function PlaybackPlayerContainer({
     usesHlsJsMediaSource: lifecycle.usesHlsJsMediaSource,
     usesMpegtsMediaSource: lifecycle.usesMpegtsMediaSource,
   })
+  const isLiveHls = kind === 'live' && lifecycleMode === 'hls-api'
   const liveWindow = useLiveSeekWindow({
-    enabled: kind === 'live' && lifecycleMode === 'hls-api' && effectiveMediaUrl !== undefined,
+    enabled: isLiveHls && effectiveMediaUrl !== undefined,
     videoRef,
     hlsPlayerRef,
   })
@@ -269,6 +270,16 @@ export function PlaybackPlayerContainer({
     onSeekTo: seek.commitSeekBarTime,
   })
 
+  // A live HLS seek bar counts back from the live edge, with the thumb at the right end before
+  // there is anything to rewind to.
+  const seekBarRange = isLiveHls
+    ? {
+        seekBarMin: liveWindow === null ? -1 : liveWindow.start - liveWindow.end,
+        seekBarMax: 0,
+        seekBarValue: liveWindow === null ? 0 : -resolveLiveDelay(media.currentTime, liveWindow),
+      }
+    : { seekBarMin: 0, seekBarMax: media.effectiveDuration, seekBarValue: media.currentTime }
+
   return (
     <section
       aria-label="プレイヤー"
@@ -365,13 +376,7 @@ export function PlaybackPlayerContainer({
           volume={media.volume}
           volumeLabel={volumeLabel}
           volumeIcon={volumeIcon}
-          seekBarMin={liveWindow === null ? 0 : liveWindow.start - liveWindow.end}
-          seekBarMax={liveWindow === null ? media.effectiveDuration : 0}
-          seekBarValue={
-            liveWindow === null
-              ? media.currentTime
-              : -resolveLiveDelay(media.currentTime, liveWindow)
-          }
+          {...seekBarRange}
           pendingSeekTime={seek.pendingSeekTime}
           rangeSeekElementRef={seek.rangeSeekElementRef}
           onRotateScreen={fullscreen.rotateScreen}

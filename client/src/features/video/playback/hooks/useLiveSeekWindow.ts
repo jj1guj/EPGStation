@@ -36,21 +36,39 @@ export function useLiveSeekWindow({
     }
 
     const stabilize = createLiveWindowStabilizer()
+    // The newest position playback has reached, as its lead over the clock: constant while playing.
+    let playedLead = -Infinity
     const refresh = () => {
       const hls = hlsPlayerRef.current
+      const nowMs = performance.now()
+      const now = nowMs / 1000
+      if (!video.seeking) {
+        playedLead = Math.max(playedLead, video.currentTime - now)
+      }
+      const playedEnd = now + playedLead
       setLiveWindow(
         stabilize(
-          hls === null ? resolveSeekableLiveWindow(video.seekable) : resolveHlsJsLiveWindow(hls),
-          performance.now(),
+          hls === null
+            ? resolveSeekableLiveWindow(video.seekable, playedEnd)
+            : resolveHlsJsLiveWindow(hls, playedEnd),
+          nowMs,
         ),
       )
     }
+    const forgetPlayedEnd = () => {
+      // Playback ran out of data there, so it was too close to the end of the playlist.
+      if (!video.seeking) {
+        playedLead = -Infinity
+      }
+    }
     const timerId = setInterval(refresh, REFRESH_INTERVAL_MS)
     video.addEventListener('timeupdate', refresh)
+    video.addEventListener('waiting', forgetPlayedEnd)
 
     return () => {
       clearInterval(timerId)
       video.removeEventListener('timeupdate', refresh)
+      video.removeEventListener('waiting', forgetPlayedEnd)
       setLiveWindow(null)
     }
   }, [enabled, hlsPlayerRef, videoRef])

@@ -1,7 +1,8 @@
 import type { MutableRefObject } from 'react'
 import { createElement } from 'react'
-import { act, render, renderHook } from '@testing-library/react'
+import { act, fireEvent, render, renderHook, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { PlaybackPlayerContainer } from '@/features/video/playback/PlaybackShell'
 import { PlaybackControlsOverlay } from '@/features/video/playback/components/PlaybackControlsOverlay'
 import { useLiveSeekWindow } from '@/features/video/playback/hooks/useLiveSeekWindow'
 import { usePlaybackSeek } from '@/features/video/playback/hooks/usePlaybackSeek'
@@ -28,9 +29,14 @@ function timeRanges(...ranges: [number, number][]): TimeRanges {
   }
 }
 
-function hlsSource(start: number, sync: number | null, live = true): HlsLiveWindowSource {
+function hlsSource(
+  start: number,
+  sync: number | null,
+  live = true,
+  startSN = 5,
+): HlsLiveWindowSource {
   return {
-    latestLevelDetails: { live, fragmentStart: start, targetduration: 3 },
+    latestLevelDetails: { live, fragmentStart: start, startSN, targetduration: 3 },
     liveSyncPosition: sync,
   }
 }
@@ -48,7 +54,30 @@ function makeVideo(seekable: TimeRanges, currentTime = 0): HTMLVideoElement {
 
 describe('live HLS rewind window', () => {
   it('[AC 4.10a] resolves the hls.js window from the playlist start plus one target duration to liveSyncPosition', () => {
-    expect(resolveHlsJsLiveWindow(hlsSource(100, 142))).toStrictEqual({ start: 103, end: 142 })
+    expect(resolveHlsJsLiveWindow(hlsSource(100, 142))).toStrictEqual({
+      start: 103,
+      end: 142,
+      isSliding: true,
+    })
+  })
+
+  it('[AC 4.10a] starts at the very first fragment until old ones are deleted', () => {
+    expect(resolveHlsJsLiveWindow(hlsSource(0, 6, true, 0))).toStrictEqual({
+      start: 0,
+      end: 6,
+      isSliding: false,
+    })
+    expect(resolveSeekableLiveWindow(timeRanges([0, 6]))).toStrictEqual({
+      start: 0,
+      end: 6,
+      isSliding: false,
+    })
+  })
+
+  it('[AC 4.10a] ends where playback has proven to work when that is ahead of the player', () => {
+    expect(resolveHlsJsLiveWindow(hlsSource(0, 0, true, 0), 7)?.end).toBe(7)
+    expect(resolveHlsJsLiveWindow(hlsSource(0, 9, true, 0), 7)?.end).toBe(9)
+    expect(resolveSeekableLiveWindow(timeRanges([0, 6]), 7)?.end).toBe(7)
   })
 
   it('[AC 4.10a] has no hls.js window without playlist details, a sync position, a live playlist, or a positive range', () => {
@@ -62,10 +91,12 @@ describe('live HLS rewind window', () => {
     expect(resolveSeekableLiveWindow(timeRanges([0, 5], [10, 52]))).toStrictEqual({
       start: 13,
       end: 52,
+      isSliding: true,
     })
     expect(resolveSeekableLiveWindow(timeRanges())).toBeNull()
     expect(resolveSeekableLiveWindow(timeRanges([0, Infinity]))).toBeNull()
-    expect(resolveSeekableLiveWindow(timeRanges([0, 3]))).toBeNull()
+    expect(resolveSeekableLiveWindow(timeRanges([0, 0]))).toBeNull()
+    expect(resolveSeekableLiveWindow(timeRanges([10, 13]))).toBeNull()
   })
 
   it('[AC 4.10a] clamps a position into the window', () => {
@@ -79,10 +110,19 @@ describe('live HLS rewind window', () => {
 describe('live window stabilizer', () => {
   it('[AC 4.10a] advances the end with real time instead of the stepwise playlist refreshes', () => {
     const stabilize = createLiveWindowStabilizer()
-    expect(stabilize({ start: 100, end: 142 }, 0)).toStrictEqual({ start: 105, end: 142 })
+    expect(stabilize({ start: 100, end: 142, isSliding: true }, 0)).toStrictEqual({
+      start: 105,
+      end: 142,
+    })
     // The playlist has not refreshed for 3 seconds, then jumps by one segment.
-    expect(stabilize({ start: 100, end: 142 }, 3000)).toStrictEqual({ start: 105, end: 145 })
-    expect(stabilize({ start: 104, end: 146 }, 3500)).toStrictEqual({ start: 105.5, end: 145.5 })
+    expect(stabilize({ start: 100, end: 142, isSliding: true }, 3000)).toStrictEqual({
+      start: 105,
+      end: 145,
+    })
+    expect(stabilize({ start: 104, end: 146, isSliding: true }, 3500)).toStrictEqual({
+      start: 105.5,
+      end: 145.5,
+    })
   })
 
   it('[AC 4.10a] keeps a constant length while a full playlist drops and gains 4 second segments', () => {
@@ -90,7 +130,7 @@ describe('live window stabilizer', () => {
     const lengths = new Set<number>()
     for (let second = 0; second < 120; second += 1) {
       const edge = 142 + Math.floor(second / 4) * 4
-      const window = stabilize({ start: edge - 42, end: edge }, second * 1000)
+      const window = stabilize({ start: edge - 42, end: edge, isSliding: true }, second * 1000)
       if (second >= 8 && window !== null) {
         lengths.add(window.end - window.start)
       }
@@ -100,17 +140,21 @@ describe('live window stabilizer', () => {
 
   it('[AC 4.10a] snaps to the reported end once it differs by more than 4 seconds', () => {
     const stabilize = createLiveWindowStabilizer()
-    stabilize({ start: 100, end: 142 }, 0)
-    expect(stabilize({ start: 100, end: 142 }, 5000)).toStrictEqual({ start: 105, end: 142 })
+    stabilize({ start: 100, end: 142, isSliding: true }, 0)
+    expect(stabilize({ start: 100, end: 142, isSliding: true }, 5000)).toStrictEqual({
+      start: 105,
+      end: 142,
+    })
   })
 
-  it('[AC 4.10a] grows continuously with the playlist and has no window under 10 seconds or without a source', () => {
+  it('[AC 4.10a] grows continuously with the playlist and has no window under 5 seconds or without a source', () => {
     const stabilize = createLiveWindowStabilizer()
-    expect(stabilize({ start: 0, end: 9 }, 0)).toBeNull()
-    expect(stabilize({ start: 0, end: 12 }, 3000)).toBeNull()
-    expect(stabilize({ start: 0, end: 15 }, 6000)).toStrictEqual({ start: 5, end: 15 })
-    expect(stabilize({ start: 0, end: 15 }, 6250)).toStrictEqual({ start: 5, end: 15.25 })
-    expect(stabilize({ start: 0, end: 15 }, 6500)).toStrictEqual({ start: 5, end: 15.5 })
+    const at = (end: number) => ({ start: 0, end, isSliding: false })
+    expect(stabilize(at(1), 0)).toBeNull()
+    expect(stabilize(at(4), 3000)).toBeNull()
+    expect(stabilize(at(5), 4000)).toStrictEqual({ start: 0, end: 5 })
+    expect(stabilize(at(5), 4250)).toStrictEqual({ start: 0, end: 5.25 })
+    expect(stabilize(at(5), 4500)).toStrictEqual({ start: 0, end: 5.5 })
     expect(stabilize(null, 7000)).toBeNull()
   })
 })
@@ -152,7 +196,50 @@ describe('useLiveSeekWindow', () => {
     act(() => {
       video.dispatchEvent(new Event('timeupdate'))
     })
-    expect(result.current).toStrictEqual({ start: 8, end: 42 })
+    expect(result.current).toStrictEqual({ start: 0, end: 42 })
+  })
+
+  it('[AC 4.10a] opens 5 seconds into playback and keeps its end after rewinding', () => {
+    const video = makeVideo(timeRanges(), 0)
+    const videoRef = ref<HTMLVideoElement | null>(video)
+    // hls.js reports its sync position three segments behind the playlist, playback is ahead of it.
+    const hlsPlayerRef = ref<HlsLiveWindowSource | null>(hlsSource(0, 0, true, 0))
+    const { result } = renderHook(() =>
+      useLiveSeekWindow({ enabled: true, videoRef, hlsPlayerRef }),
+    )
+    const playFor = (seconds: number) => {
+      for (let second = 0; second < seconds; second += 1) {
+        video.currentTime += 1
+        act(() => vi.advanceTimersByTime(1000))
+      }
+    }
+    playFor(4)
+    expect(result.current).toBeNull()
+    playFor(1)
+    expect(result.current).toStrictEqual({ start: 0, end: 5 })
+
+    playFor(15)
+    hlsPlayerRef.current = hlsSource(0, 12, true, 0)
+    video.currentTime = 10
+    playFor(2)
+    expect(result.current).toStrictEqual({ start: 0, end: 22 })
+  })
+
+  it('[AC 4.10a] takes the end from the player again after playback ran out of data', () => {
+    const video = makeVideo(timeRanges(), 20)
+    const videoRef = ref<HTMLVideoElement | null>(video)
+    const hlsPlayerRef = ref<HlsLiveWindowSource | null>(hlsSource(0, 12, true, 0))
+    const { result } = renderHook(() =>
+      useLiveSeekWindow({ enabled: true, videoRef, hlsPlayerRef }),
+    )
+    act(() => vi.advanceTimersByTime(1000))
+    expect(result.current?.end).toBe(20)
+    video.currentTime = 14
+    act(() => {
+      video.dispatchEvent(new Event('waiting'))
+      vi.advanceTimersByTime(1000)
+    })
+    expect(result.current?.end).toBe(14)
   })
 
   it('has no window while the video element is not mounted', () => {
@@ -161,6 +248,30 @@ describe('useLiveSeekWindow', () => {
     )
     act(() => vi.advanceTimersByTime(1000))
     expect(result.current).toBeNull()
+  })
+})
+
+describe('live HLS seek bar before there is a window', () => {
+  it('[AC 4.10a] is disabled with the thumb at the right end', () => {
+    vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined)
+    vi.spyOn(HTMLMediaElement.prototype, 'load').mockReturnValue(undefined)
+    vi.spyOn(HTMLMediaElement.prototype, 'pause').mockReturnValue(undefined)
+    const { container } = render(
+      createElement(PlaybackPlayerContainer, {
+        kind: 'live',
+        sourceKind: 'hls-stream',
+        streamingType: 'hls',
+        mediaUrl: './streamfiles/stream1.m3u8',
+      }),
+    )
+    const video = container.querySelector('video')!
+    fireEvent.loadedData(video)
+    fireEvent.canPlay(video)
+    const seekBar = screen.getByLabelText<HTMLInputElement>('シーク')
+    expect(seekBar).toBeDisabled()
+    expect(seekBar.value).toBe(seekBar.max)
+    expect(Number(seekBar.min)).toBeLessThan(Number(seekBar.max))
+    vi.restoreAllMocks()
   })
 })
 
