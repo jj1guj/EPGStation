@@ -18,8 +18,9 @@ export default class ConfigApiModel implements IConfigApiModel {
     /**
      * コンフィグ設定を返す
      * @param isSecure: boolean https アクセスか?
+     * @param proxyPort https を reverse proxy が終端しているときに、client が接続している port
      */
-    public async getConfig(isSecure: boolean): Promise<apid.Config> {
+    public async getConfig(isSecure: boolean, proxyPort?: number): Promise<apid.Config> {
         const config = this.configuration.getConfig();
 
         const result: apid.Config = <any>{};
@@ -27,6 +28,8 @@ export default class ConfigApiModel implements IConfigApiModel {
         // socket.io ポート設定
         if (typeof config.clientSocketioPort !== 'undefined') {
             result.socketIOPort = config.clientSocketioPort;
+        } else if (isSecure === true && typeof config.https === 'undefined' && typeof proxyPort !== 'undefined') {
+            result.socketIOPort = proxyPort;
         } else if (isSecure === true) {
             // https
             if (typeof config.https === 'undefined') {

@@ -11,7 +11,11 @@ export const get: Operation = async (req, res) => {
     const configApiModel = container.get<IConfigApiModel>('IConfigApiModel');
 
     try {
-        api.responseJSON(res, 200, await configApiModel.getConfig(api.isSecureProtocol(req)));
+        api.responseJSON(
+            res,
+            200,
+            await configApiModel.getConfig(api.isSecureProtocol(req), api.getSecureProxyPort(req)),
+        );
     } catch (err: any) {
         api.responseServerError(res, err.message);
     }

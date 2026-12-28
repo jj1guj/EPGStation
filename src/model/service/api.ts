@@ -363,3 +363,18 @@ export const isSecureProtocol = (req: express.Request): boolean => {
         req.protocol === 'https'
     );
 };
+
+/**
+ * HTTPS を reverse proxy が終端しているときに、client が接続している port を返す。
+ * @param req 対象のリクエスト。
+ * @returns port。proxy 越しの HTTPS でなければ `undefined`。
+ */
+export const getSecureProxyPort = (req: express.Request): number | undefined => {
+    if (req.header('x-forwarded-proto') !== 'https') {
+        return undefined;
+    }
+    const host = req.header('x-forwarded-host') ?? req.header('host') ?? '';
+    const port = /:(\d+)$/.exec(host)?.[1];
+
+    return port === undefined ? 443 : Number(port);
+};

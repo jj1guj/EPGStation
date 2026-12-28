@@ -3,8 +3,9 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { compiled, modelContainer, require } from '../_harness';
 
-const { isSecureProtocol } = require(compiled('model', 'service', 'api.js')) as {
+const { isSecureProtocol, getSecureProxyPort } = require(compiled('model', 'service', 'api.js')) as {
     isSecureProtocol(request: unknown): boolean;
+    getSecureProxyPort(request: unknown): number | undefined;
 };
 const ApiUtil = (require(compiled('model', 'api', 'ApiUtil.js')) as any).default;
 const VideoApiModel = (require(compiled('model', 'api', 'video', 'VideoApiModel.js')) as any).default;
@@ -24,6 +25,37 @@ describe('Service Interface public URL construction [SI-1.3]', () => {
             protocol,
         };
         expect(isSecureProtocol(request)).toBe(expected);
+    });
+
+    it.each([
+        ['https', 'receiver.invalid', undefined, 443],
+        ['https', 'receiver.invalid:8443', undefined, 8443],
+        ['https', 'backend.invalid:8888', 'receiver.invalid', 443],
+        ['https', '[::1]', undefined, 443],
+        [undefined, 'receiver.invalid:8888', undefined, undefined],
+    ] as const)(
+        '[SI-5.4] forwarded=%s host=%s forwardedHost=%s is reached on port %s',
+        (proto, host, forwardedHost, expected) => {
+            const headers: Record<string, string | undefined> = {
+                host,
+                'x-forwarded-host': forwardedHost,
+                'x-forwarded-proto': proto,
+            };
+            expect(getSecureProxyPort({ header: (name: string) => headers[name] })).toBe(expected);
+        },
+    );
+
+    it.each([
+        ['the proxy port', {}, 443, 443],
+        ['its own HTTPS port', { https: { port: 9443 } }, 443, 9443],
+        ['the configured client port', { clientSocketioPort: 7000 }, 443, 7000],
+    ] as const)('[SI-5.4] tells a client behind an HTTPS proxy %s', async (_name, extra, proxyPort, expected) => {
+        const ConfigApiModel = (require(compiled('model', 'api', 'config', 'ConfigApiModel.js')) as any).default;
+        const model = new ConfigApiModel(
+            { getConfig: () => ({ port: 8888, recorded: [], encode: [], ...extra }) },
+            { reserveation: { getBroadcastStatus: vi.fn().mockResolvedValue({}) } },
+        );
+        expect((await model.getConfig(true, proxyPort)).socketIOPort).toBe(expected);
     });
 
     it.each([

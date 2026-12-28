@@ -124,6 +124,9 @@ Web 画面、公開API、画像・映像、動画アップロード、API 文書
    `X-Forwarded-Proto` が HTTPS を示す場合も HTTPS として扱う
 3. Where 配信サブディレクトリが設定されているとき, the Web・API・リアルタイム通知提供機能 shall 外部向け URL にそのサブ
    ディレクトリを含める
+4. When HTTPS の設定が無いサーバーへ、HTTPS を終端する reverse proxy 越しに（`X-Forwarded-Proto` が HTTPS）client 設定を
+   要求されたとき, the Web・API・リアルタイム通知提供機能 shall `clientSocketioPort` の指定が無い限り、リアルタイム通知の
+   port として、client が proxy へ接続している port（`X-Forwarded-Host`、無ければ `Host` の port。省略時は 443）を返す
 
 ### Requirement 6: 動画ファイルのアップロード
 

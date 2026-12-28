@@ -37,7 +37,7 @@ describe('service API route failure and download response (unittest/imp)', () =>
         await route.get(request, response);
 
         expect(get).toHaveBeenCalledExactlyOnceWith('IConfigApiModel');
-        expect(getConfig).toHaveBeenCalledExactlyOnceWith(false);
+        expect(getConfig).toHaveBeenCalledExactlyOnceWith(false, undefined);
         expect(response.status).toHaveBeenCalledExactlyOnceWith(500);
         expect(response.json).toHaveBeenCalledExactlyOnceWith({
             code: 500,

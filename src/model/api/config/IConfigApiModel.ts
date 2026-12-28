@@ -5,7 +5,8 @@ export default interface IConfigApiModel {
     /**
      * client 向け設定情報を取得する。
      * @param isSecure 接続が https（またはそれに準ずる安全な経路）かどうか。値によって client へ返すURLのスキーム等が変わる。
+     * @param proxyPort HTTPS を reverse proxy が終端しているときに、client が接続している port。
      * @returns client へ配布する設定情報。
      */
-    getConfig(isSecure: boolean): Promise<apid.Config>;
+    getConfig(isSecure: boolean, proxyPort?: number): Promise<apid.Config>;
 }
