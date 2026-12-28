@@ -18,6 +18,33 @@ export const INITIAL_COMPANION_LEADS: CompanionLeads = {
   videoStart: 0,
 }
 
+const LEADS_KEY = 'CompanionAudioLeads'
+
+/** What was learned about this device, also by earlier runs of the app. */
+export function readCompanionLeads(): CompanionLeads {
+  const leads = { ...INITIAL_COMPANION_LEADS }
+  try {
+    const saved = JSON.parse(localStorage.getItem(LEADS_KEY) ?? '{}') as Record<string, unknown>
+    for (const key of Object.keys(leads) as (keyof CompanionLeads)[]) {
+      const value = saved[key]
+      if (typeof value === 'number' && value >= -PREROLL_SECONDS && value <= MAX_LEAD_SECONDS) {
+        leads[key] = value
+      }
+    }
+  } catch {
+    // Learned again.
+  }
+  return leads
+}
+
+export function saveCompanionLeads(leads: CompanionLeads): void {
+  try {
+    localStorage.setItem(LEADS_KEY, JSON.stringify(leads))
+  } catch {
+    // Learned again by the next run.
+  }
+}
+
 export interface RecordedCompanionAudioInput {
   video: HTMLVideoElement
   audio: HTMLAudioElement
@@ -28,6 +55,8 @@ export interface RecordedCompanionAudioInput {
   onUnavailable: () => void
   /** The picture stands still although it should run, or runs again. */
   onWaitingChange?: (isWaiting: boolean) => void
+  /** `leads` has changed. */
+  onLeadsLearned?: () => void
 }
 
 type Phase = 'idle' | 'start' | 'hold' | 'join' | 'collect' | 'playing' | 'away' | 'return'
@@ -45,6 +74,8 @@ const RESUMABLE_SECONDS = { behind: 0.2, ahead: 1 }
 /** iOS does not always report a lack of data, so a picture that stands still counts as one. */
 const STALL_MS = { withoutData: 200, withData: 1000 }
 const SHOW_WAITING_MS = 700
+/** How long a running picture stays silent for a sound that is still loading. */
+const MAX_JOIN_WAIT_MS = 5000
 
 const CHAINED_SEEK_MS = 500
 const COLLECT_SEEKS_MS = 300
@@ -74,10 +105,22 @@ function isInPictureInPicture(video: HTMLVideoElement): boolean {
   )
 }
 
+function isLoaded(media: HTMLMediaElement, time: number): boolean {
+  const { buffered } = media
+  for (let index = 0; index < buffered.length; index += 1) {
+    if (time >= buffered.start(index) && time <= buffered.end(index)) {
+      return true
+    }
+  }
+  return false
+}
+
 interface DriftCheck {
   lead: keyof CompanionLeads
   startsAt: number
   samples: number[]
+  /** The time an audio seek takes is only typical when it did not have to load. */
+  isTypical: boolean
 }
 
 /**
@@ -118,6 +161,7 @@ export class RecordedCompanionAudio {
   private firstFrameTime: number | null = null
   private hasFrame = false
   private isRunning = false
+  private ranSince: number | null = null
   private seekTarget = 0
   private seekRequestedAt = -Infinity
   private seekStartedAt = -Infinity
@@ -450,26 +494,40 @@ export class RecordedCompanionAudio {
     this.seekStartedAt = performance.now()
     this.watchFrames()
     video.currentTime = this.seekTarget
+    // Loads the sound, still silent, while the picture loads. A seek to a place that is not loaded
+    // takes far longer than the lead of joinVideo() allows for.
+    this.moveAudio(this.seekTarget)
     if (video.paused) {
       this.playVideo()
     }
   }
 
+  private isAudioReadyToJoin(now: number): boolean {
+    this.ranSince ??= now
+
+    return (
+      (!this.audio.seeking && this.audio.readyState >= HTMLMediaElement.HAVE_FUTURE_DATA) ||
+      now - this.ranSince >= MAX_JOIN_WAIT_MS
+    )
+  }
+
   /** Brings the sound to the picture that has started to run. */
   private joinVideo(): void {
     const { video, leads } = this.input
-    if (!this.moveAudio(video.currentTime + leads.audioSeek * this.rate)) {
+    const time = video.currentTime + leads.audioSeek * this.rate
+    const isTypical = isLoaded(this.audio, time)
+    if (!this.moveAudio(time)) {
       return
     }
     this.phase = 'playing'
     this.isAligned = true
     this.setSilent(false)
-    this.measureLater('audioSeek')
+    this.measureLater('audioSeek', isTypical)
   }
 
-  private measureLater(lead: keyof CompanionLeads): void {
+  private measureLater(lead: keyof CompanionLeads, isTypical = true): void {
     const settleMs = lead === 'videoSeek' ? SETTLE_MS.video : SETTLE_MS.audio
-    this.check = { lead, startsAt: performance.now() + settleMs, samples: [] }
+    this.check = { lead, startsAt: performance.now() + settleMs, samples: [], isTypical }
     this.strikes = 0
   }
 
@@ -575,6 +633,7 @@ export class RecordedCompanionAudio {
   private watchFrames(): void {
     this.firstFrameTime = null
     this.isRunning = false
+    this.ranSince = null
   }
 
   private requestFrame(): void {
@@ -662,7 +721,7 @@ export class RecordedCompanionAudio {
       case 'join':
         if (video.ended) {
           this.pause()
-        } else if (this.isRunning) {
+        } else if (this.isRunning && this.isAudioReadyToJoin(now)) {
           this.joinVideo()
         }
         break
@@ -754,14 +813,15 @@ export class RecordedCompanionAudio {
   }
 
   /** Learns from the drift that is left after an alignment, and corrects a large one. */
-  private finishCheck({ lead, samples }: DriftCheck): void {
+  private finishCheck({ lead, samples, isTypical }: DriftCheck): void {
     const { leads } = this.input
     const ahead = [...samples].sort((a, b) => a - b)[Math.floor(DRIFT_SAMPLES / 2)] ?? 0
     this.check = null
-    const isLearnable = Math.abs(ahead) <= MAX_LEARNED_SECONDS
+    const isLearnable = isTypical && Math.abs(ahead) <= MAX_LEARNED_SECONDS
     if (isLearnable) {
       const next = leads[lead] + (lead === 'audioSeek' ? ahead : -ahead)
       leads[lead] = Math.min(MAX_LEAD_SECONDS, Math.max(-PREROLL_SECONDS, next))
+      this.input.onLeadsLearned?.()
     }
     if (Math.abs(ahead) > TOLERATED_SECONDS[lead] && this.corrections < (isLearnable ? 1 : 3)) {
       this.corrections += 1

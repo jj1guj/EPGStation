@@ -2,7 +2,11 @@ import type { MutableRefObject } from 'react'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { CompanionAudio, type HlsTimelineSource } from '../playbackCompanionAudio'
 import type { PlaybackLifecycleMode } from '../playbackLifecycle'
-import { INITIAL_COMPANION_LEADS, RecordedCompanionAudio } from '../playbackRecordedCompanionAudio'
+import {
+  readCompanionLeads,
+  RecordedCompanionAudio,
+  saveCompanionLeads,
+} from '../playbackRecordedCompanionAudio'
 import { detectIPadPlatform, detectIPhonePlatform } from '../platformDetection'
 
 /** Carries the sound in an audio element, for HLS or for a recording that is played directly. */
@@ -19,8 +23,7 @@ export interface PlaybackCompanionAudioInput {
   onPlayRejected: () => void
 }
 
-/** What was learned about this device. */
-const learnedLeads = { ...INITIAL_COMPANION_LEADS }
+const learnedLeads = readCompanionLeads()
 
 /** The sound alone, so that the picture is not loaded twice (null for other media). */
 function resolveAudioOnlyUrl(mediaUrl: string): string | null {
@@ -94,6 +97,9 @@ export function usePlaybackCompanionAudio({
         ...common,
         leads: learnedLeads,
         onWaitingChange: setIsWaiting,
+        onLeadsLearned: () => {
+          saveCompanionLeads(learnedLeads)
+        },
         onUnavailable: () => {
           const wasPlaying = !audio.paused || !video.paused
           if (isAudioOnly) {

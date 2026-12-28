@@ -1,11 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   INITIAL_COMPANION_LEADS,
+  readCompanionLeads,
   RecordedCompanionAudio,
+  saveCompanionLeads,
   type CompanionLeads,
 } from '@/features/video/playback/playbackRecordedCompanionAudio'
 
 const STEP_MS = 10
+const LOADED_SECONDS = 60
 
 /** A media element that plays on the fake clock and needs time for what an iPhone needs time for. */
 class FakeMedia {
@@ -22,6 +25,9 @@ class FakeMedia {
   readonly state = { paused: true, ended: false, readyState: 4, playbackRate: 1, muted: false }
   /** Seconds a seek and a start take. */
   delays = { seek: 0, start: 0 }
+  /** Seconds a seek takes to a place that is not loaded; the rest is loaded from there on. */
+  unloadedSeek: number | null = null
+  private loadedFrom = 0
   /** Added to the reported time for a while after a seek, then dropped. */
   reportedShift = { seconds: 0, forMs: 0 }
   position: number
@@ -45,13 +51,23 @@ class FakeMedia {
         },
       })
     }
+    define('buffered', {
+      get: () => ({
+        length: 1,
+        start: () => (this.unloadedSeek === null ? 0 : this.loadedFrom),
+        end: () => (this.unloadedSeek === null ? Infinity : this.loadedFrom + LOADED_SECONDS),
+      }),
+    })
     define('seeking', { get: () => this.isSeeking })
     define('currentTime', {
       get: () => this.position + (this.shiftMs > 0 ? this.reportedShift.seconds : 0),
       set: (value: number) => {
         this.seeks.push(value)
         this.position = value
-        this.blockedMs = this.delays.seek * 1000
+        const isLoaded = value >= this.loadedFrom && value <= this.loadedFrom + LOADED_SECONDS
+        const isSlow = this.unloadedSeek !== null && !isLoaded
+        this.loadedFrom = isSlow ? value - 1 : this.loadedFrom
+        this.blockedMs = (isSlow ? (this.unloadedSeek ?? 0) : this.delays.seek) * 1000
         this.isSeeking = this.blockedMs > 0
         this.shiftMs = this.reportedShift.forMs
       },
@@ -173,6 +189,36 @@ function iphone(position = 0) {
   audio.reportedShift = { seconds: 0.17, forMs: 1500 }
   return { video, audio, leads: { ...INITIAL_COMPANION_LEADS } }
 }
+
+describe('companion leads', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+    localStorage.clear()
+  })
+
+  it('[AC 6.9] keeps what was learned for the next run, except values out of range', () => {
+    expect(readCompanionLeads()).toEqual(INITIAL_COMPANION_LEADS)
+    saveCompanionLeads({ audioSeek: 0.1, videoSeek: 9, videoStart: -0.05 })
+    expect(readCompanionLeads()).toEqual({
+      ...INITIAL_COMPANION_LEADS,
+      audioSeek: 0.1,
+      videoStart: -0.05,
+    })
+  })
+
+  it('[AC 6.9] falls back to the initial values when the storage is broken or refused', () => {
+    localStorage.setItem('CompanionAudioLeads', '{')
+    expect(readCompanionLeads()).toEqual(INITIAL_COMPANION_LEADS)
+    localStorage.setItem('CompanionAudioLeads', 'null')
+    expect(readCompanionLeads()).toEqual(INITIAL_COMPANION_LEADS)
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('', 'QuotaExceededError')
+    })
+    expect(() => {
+      saveCompanionLeads(INITIAL_COMPANION_LEADS)
+    }).not.toThrow()
+  })
+})
 
 describe('RecordedCompanionAudio', () => {
   beforeEach(() => {
@@ -390,7 +436,8 @@ describe('RecordedCompanionAudio', () => {
         companion.seek(target)
         run(10)
         expect(video.seeks).toEqual([target])
-        expect(audio.seeks.length).toBeLessThanOrEqual(target === 60 ? 2 : 1)
+        // One to load the sound, one to join the picture, and at first one to correct the lead.
+        expect(audio.seeks.length).toBeLessThanOrEqual(target === 60 ? 3 : 2)
         expect(Math.abs(drift())).toBeLessThan(0.1)
       }
       expect(video.state.playbackRate).toBe(1)
@@ -425,6 +472,31 @@ describe('RecordedCompanionAudio', () => {
   })
 
   describe('[AC 6.4] when data is missing', () => {
+    it.each([0.6, 1, 2, 4])(
+      '[AC 6.9] is in time from the first sound after a seek to a place that takes %s s to load',
+      async (seconds) => {
+        const media = iphone()
+        media.audio.unloadedSeek = seconds
+        const { companion, audio, drift, run, start } = create(media)
+        await start()
+        for (const target of [600, 1200, 300]) {
+          companion.seek(target)
+          let worst = 0
+          let silentFor = 0
+          for (let elapsed = 0; elapsed < 15; elapsed += 0.05) {
+            run(0.05)
+            if (audio.state.muted) {
+              silentFor += 0.05
+            } else if (!audio.element.seeking) {
+              worst = Math.max(worst, Math.abs(drift()))
+            }
+          }
+          expect(worst).toBeLessThan(0.25)
+          expect(silentFor).toBeLessThan(seconds + 1)
+        }
+      },
+    )
+
     it('stays silent until the video runs, and does not learn from the stall', async () => {
       const { companion, video, audio, leads, run, drift, start } = create()
       await start()
