@@ -145,6 +145,7 @@ Video playback は live watch、recorded direct watch、recorded streaming watch
     - 再生が続く間は 1 秒ごとにずれを測り、0.3 秒を超える状態が 3 秒続いたら合わせ直す。この合わせ直しの間隔は 10 秒以上とし、そのたびに 2 倍（最大 60 秒）に延ばし、seek で 10 秒に戻す。
 10. recorded direct を音声要素で再生している間に seek が続けて要求されたとき（前の要求から 0.5 秒以内、または前の seek 先で映像が動き始める前）、EPGStation フロントエンドは要求ごとに `<video>` を seek せず、最後の要求から 0.3 秒たち、かつ前の seek が終わってから、最後の位置へ 1 回だけ seek する。前の seek が 6 秒終わらない場合は待たない。iOS は seek の読み込み中に次の seek を始めると、映像を数秒以上止めるためである。current time の表示は要求ごとに進める。一時停止中と hidden の間はまとめずに seek する。
 11. recorded direct を音声要素で再生している間に、再生の開始、seek、data 待ちで映像が 0.7 秒以上進まないとき、EPGStation フロントエンドは loading indicator を表示し、映像が進み始めたら消す。controls はこの表示で隠さない。
+12. 音声要素で再生している間は `<video>` が mute のため、iOS は動画の再生中と見なさず、自動ロックの時間で画面を暗くする。EPGStation フロントエンドは、再生中かつ page が visible の間、Screen Wake Lock で画面の点灯を保つ。一時停止、再生画面を離れたとき、page が hidden のときは解放し、visible に戻ったら取り直す。user 操作が無いことを理由に拒否された場合は、次の user 操作で取り直す。Screen Wake Lock は secure context（HTTPS）だけで使えるため、使えない環境では何もせず、再生を妨げない。
 
 ### 要求 7: 録画の続きからの再生
 

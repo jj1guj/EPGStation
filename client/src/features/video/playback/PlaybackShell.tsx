@@ -25,6 +25,7 @@ import { usePlaybackMediaSources } from './hooks/usePlaybackMediaSources'
 import { usePlaybackSeek } from './hooks/usePlaybackSeek'
 import { usePlaybackSubtitles } from './hooks/usePlaybackSubtitles'
 import { usePlaybackVideoEvents } from './hooks/usePlaybackVideoEvents'
+import { usePlaybackWakeLock } from './hooks/usePlaybackWakeLock'
 import { usePlaybackWaitingStatus } from './hooks/usePlaybackWaitingStatus'
 import {
   useRecordedPlaybackPosition,
@@ -274,6 +275,7 @@ export function PlaybackPlayerContainer({
     companionRef,
     onPlayRejected: videoEvents.onPause,
   })
+  usePlaybackWakeLock(isCompanionActive && !media.isPaused)
   usePlaybackMediaSession({
     enabled: isCompanionActive,
     title: mediaTitle,
