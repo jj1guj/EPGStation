@@ -150,6 +150,34 @@
   width: 1px;
 }
 
+/* Above the controls, which cover the whole player. */
+.resumeNotice {
+  align-items: center;
+  background: rgba(0, 0, 0, 0.75);
+  border-radius: 4px;
+  display: flex;
+  font-size: 0.875rem;
+  gap: 12px;
+  left: 50%;
+  padding: 4px 4px 4px 12px;
+  position: absolute;
+  top: 8px;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  z-index: 5;
+}
+
+.resumeNotice button {
+  background: transparent;
+  border: 1px solid rgba(255, 255, 255, 0.7);
+  border-radius: 4px;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+  min-height: 36px;
+  padding: 0 12px;
+}
+
 .centerControls {
   align-items: center;
   display: flex;

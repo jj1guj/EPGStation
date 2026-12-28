@@ -107,7 +107,7 @@ unittest・e2e・visual は `client/unittest`・`client/e2e`・`client/visual` �
 - `client/src/features/dashboard/DashboardPage.tsx` — `/` route root、title、summary query、section composition、reserves dialog。
 - `client/src/features/dashboard/dashboardApi.ts` — `createFetchDashboardApiRepository`（`GET /reserves/cnts`、`GET /recording`、`GET /recorded`、`GET /reserves`、`GET /channels` の channel name 補完）。型は `lib/dashboardApiTypes.ts`。
 - `client/src/features/dashboard/dashboardRequests.ts` — summary request set、query key、失敗 message、section title。
-- `client/src/features/dashboard/components/` — `DashboardRecordsSection`（録画中 / 録画済み）、`DashboardReservesSection`。
+- `client/src/features/dashboard/components/` — `DashboardRecordsSection`（録画中 / 録画済み）、`DashboardReservesSection`、`ContinueWatchingCard`（途中まで見た録画）。
 - `client/src/features/dashboard/hooks/` — `useDashboardSummaryQuery`（4 request の並列取得と失敗 snackbar）、`useDashboardScrollHistory`（section scroll の保存 / 復元）。
 - `client/src/features/dashboard/lib/` — `dashboardFormat`（iOS scroll chain guard、遷移先 path、時刻 label、録画済みの metadata 行）、`dashboardRecordedAdapters` / `dashboardReserveAdapters`（API 応答の adapter）。
 - `client/unittest/spec/dashboard/` — `dashboardTestKit.tsx`（fixture / helper）と layout、summary、edges、realtime removal、scroll history、more / time label、item route、menu の spec。`client/unittest/imp/dashboard.imp.test.ts`、`dashboard.adapters.imp.test.ts`、`dashboard.apiEdges.imp.test.ts`、`dashboard.format.imp.test.ts`、`dashboard.adapterFieldTypes.imp.test.ts`（record adapter と予約件数の field 型）、`dashboard.apiFailuresAndPriming.imp.test.ts`（request URL・失敗・channel index の先読み）、`dashboard.scrollChainThresholds.imp.test.ts`（iOS の scroll chain の閾値と録画済みの metadata 行）— imp。一覧は glob `client/unittest/imp/dashboard*.imp.test.ts` を正とする。
@@ -133,7 +133,7 @@ Flow は route/query/API/localStorage 境界で validation し、UI component �
 
 | 要件 | 概要 | コンポーネント | インターフェース | フロー |
 |-------------|---------|------------|------------|-------|
-| 1.1-1.10 | route と summary 表示 | PageController, QueryController, ApiRepository, StorageAdapter | State / Service / API | summary fetch / scroll restore flow |
+| 1.1-1.11 | route と summary 表示 | PageController, QueryController, ApiRepository, StorageAdapter | State / Service / API | summary fetch / scroll restore flow |
 | 2.1-2.16 | more link と item action | ActionController, DialogCoordinator, QueryController, ApiRepository | State / Service / API | delegated menu/dialog/action flow |
 | 3.1-3.8 | responsive と visual state | PageController, StorageAdapter | State | responsive/theme rendering flow |
 

@@ -142,6 +142,7 @@ client/src/
 - `playbackCompanionAudio.ts` / `playbackRecordedCompanionAudio.ts` / `hooks/usePlaybackCompanionAudio.ts` — iPhone・iPad で音声を鳴らす `<audio>` と、mute した `<video>` の同期（要求 6）。`CompanionAudio` は HLS の、`RecordedCompanionAudio` は recorded direct の同期の規則を持つ。hook は対象の判定、class と音声の URL の選択、media URL ごとの装着と解除を行う。
 - `playbackDriftCorrector.ts` — HLS で、音声要素に対する `<video>` のずれを、映像が止まる回数を最小にして直す規則（要求 6 の 4）。`CompanionAudio` が 250ms ごとにずれを渡す。
 - `hooks/usePlaybackMediaSession.ts` — 音声要素で再生している間の Media Session（要求 6 の 8）。
+- `recordedPlaybackPositions.ts` / `hooks/useRecordedPlaybackPosition.ts` / `components/ResumeNotice.tsx` — 録画の続きからの再生（要求 7）。順に、`localStorage` の読み書きと変更の通知、開始位置への seek と保存のタイミング、`最初から再生` の表示を持つ。再生画面の page が開始位置を 1 回だけ読み、recorded streaming の `ss` と player に渡す。
 - `playbackHlsRecovery.ts` — hls.js の再生が止まったまま戻らない状態の検出と復帰（10c）。hls.js 自身は、data が途切れずに続いている場合の停止と fatal error からは復帰せず、壊れた fragment は読み直し続ける。
 - `platformDetection.ts` — mobile platform 判定（`detectMobilePlatform`）、iPhone 判定（`detectIPhonePlatform`）、iPad 判定（`detectIPadPlatform`）。
 - `recordedWatchRequests.ts` — 録画済み watch 情報の query key。

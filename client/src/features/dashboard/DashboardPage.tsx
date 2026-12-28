@@ -14,6 +14,7 @@ import type {
   ReservesApiRepository,
 } from '@/features/reserves'
 import type { SettingsConsumerValue } from '@/shared/settings'
+import { ContinueWatchingCard } from './components/ContinueWatchingCard'
 import { DashboardRecordsSection } from './components/DashboardRecordsSection'
 import { DashboardReservesSection } from './components/DashboardReservesSection'
 import type { DashboardApiRepository } from './dashboardApi'
@@ -160,6 +161,11 @@ export function DashboardPage({
           }
           data-testid="dashboard-page"
         >
+          <ContinueWatchingCard
+            apiRepository={recordedApiRepository}
+            isHalfWidth={settings.isHalfWidthDisplayed}
+            onOpen={(path) => navigate(path)}
+          />
           <div className={styles.sections}>
             <DashboardRecordsSection
               label="録画中"

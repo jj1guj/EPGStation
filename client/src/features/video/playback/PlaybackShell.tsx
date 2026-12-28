@@ -13,6 +13,7 @@ import type { PlaybackSubtitleAdapter } from './playbackSubtitle'
 import { detectMobilePlatform } from './platformDetection'
 import { PlaybackControlsOverlay } from './components/PlaybackControlsOverlay'
 import { PlaybackVideoElement } from './components/PlaybackVideoElement'
+import { ResumeNotice } from './components/ResumeNotice'
 import { useLiveSeekWindow } from './hooks/useLiveSeekWindow'
 import { usePlaybackCompanionAudio } from './hooks/usePlaybackCompanionAudio'
 import { usePlaybackControlsVisibility } from './hooks/usePlaybackControlsVisibility'
@@ -25,6 +26,10 @@ import { usePlaybackSeek } from './hooks/usePlaybackSeek'
 import { usePlaybackSubtitles } from './hooks/usePlaybackSubtitles'
 import { usePlaybackVideoEvents } from './hooks/usePlaybackVideoEvents'
 import { usePlaybackWaitingStatus } from './hooks/usePlaybackWaitingStatus'
+import {
+  useRecordedPlaybackPosition,
+  type RecordedPlaybackTarget,
+} from './hooks/useRecordedPlaybackPosition'
 import styles from './PlaybackPage.module.css'
 
 export {
@@ -60,6 +65,8 @@ export interface PlaybackPlayerContainerProps {
   streamStartUrl?: string
   readinessUrl?: string
   recordedStreamDuration?: number
+  /** The recording whose position is resumed and saved. */
+  recordedTarget?: RecordedPlaybackTarget
   onSnackbar?: (snackbar: ShellSnackbarState) => void
   isForceEnableSubtitleStroke?: boolean
   initialControlsVisible?: boolean
@@ -82,6 +89,7 @@ export function PlaybackPlayerContainer({
   streamStartUrl,
   readinessUrl,
   recordedStreamDuration,
+  recordedTarget,
   onSnackbar,
   isForceEnableSubtitleStroke = true,
   initialControlsVisible = true,
@@ -220,6 +228,17 @@ export function PlaybackPlayerContainer({
     activePlaybackStartUrl: lifecycle.activePlaybackStartUrl,
     restartPlaybackAt: lifecycle.restartPlaybackAt,
   })
+  const position = useRecordedPlaybackPosition({
+    target: recordedTarget,
+    startsAtPosition: kind === 'recorded-streaming',
+    isInProgressRecording,
+    currentTime: media.currentTime,
+    duration: media.effectiveDuration,
+    isPaused: media.isPaused,
+    isSeekBarDragged: seek.pendingSeekTime !== null,
+    setCurrentTime: media.setCurrentTime,
+    seekTo: seek.commitSeekBarTime,
+  })
   const volumeLabel = resolveVolumeControlLabel({ volume: media.volume, muted: media.muted })
   const volumeIcon = resolveVolumeControlIcon({ volume: media.volume, muted: media.muted })
   const isLoading =
@@ -322,6 +341,10 @@ export function PlaybackPlayerContainer({
         src={lifecycle.videoElementSrc}
         {...videoEvents}
         {...(isCompanionActive ? SILENT_VIDEO_EVENTS : undefined)}
+        onLoadedMetadata={() => {
+          videoEvents.onLoadedMetadata()
+          position.handleLoadedMetadata()
+        }}
       />
       {isAudioMounted ? (
         <audio
@@ -364,6 +387,9 @@ export function PlaybackPlayerContainer({
         <div className={styles.lifecycleError} data-testid="playback-lifecycle-error">
           {lifecycleSnapshot.errorMessage}
         </div>
+      )}
+      {position.resumedSeconds === null ? undefined : (
+        <ResumeNotice seconds={position.resumedSeconds} onStartOver={position.startOver} />
       )}
       {(controls.controlsVisible || seek.pendingSeekTime !== null) &&
       !isPlayerLoading &&

@@ -15,6 +15,7 @@ import { buildPlaybackMediaSource } from './playbackMedia'
 import { resolveRecordedStreamingWatchRoute, resolveRecordedWatchRoute } from './playbackRoutes'
 import { detectMobilePlatform } from './platformDetection'
 import { RecordedWatchInfoCard } from './components/RecordedWatchInfoCard'
+import { useRecordedPlaybackTarget } from './hooks/useRecordedPlaybackPosition'
 import { resolveRecordedPlaybackFileType, useRecordedWatchInfo } from './hooks/useRecordedWatchInfo'
 
 export interface RecordedWatchPageProps {
@@ -46,6 +47,11 @@ export function RecordedWatchPage({
   const location = useLocation()
   const routeKey = `${location.pathname}${location.search}`
   const route = useMemo(() => resolveRecordedWatchRoute(location.search), [location.search])
+  const recordedTarget = useRecordedPlaybackTarget(
+    route.ok ? route.value : null,
+    location.pathname,
+    location.search,
+  )
   // route.value.videoFileId is always a finite integer once route.ok is true (see
   // RecordedDirectWatchRoute).
   const mediaSource = route.ok
@@ -118,6 +124,7 @@ export function RecordedWatchPage({
             onSnackbar={onSnackbar}
             readinessUrl={mediaSource?.readinessUrl}
             recordedFileType={recordedFileType}
+            recordedTarget={recordedTarget}
             sourceKind={mediaSource?.sourceKind}
             streamStartUrl={mediaSource?.streamStartUrl}
             suppressCanPlayControlsVisible={
@@ -161,10 +168,16 @@ export function RecordedStreamingWatchPage({
       }),
     [isConfigLoaded, location.search, params.videoFileId, streamConfig],
   )
+  const recordedTarget = useRecordedPlaybackTarget(
+    route.ok ? route.value : null,
+    location.pathname,
+    location.search,
+  )
   const mediaSource = route.ok
     ? buildPlaybackMediaSource({
         route: route.value,
         isHalfWidth: isHalfWidthDisplayed,
+        seekSeconds: recordedTarget?.resumeSeconds ?? 0,
       })
     : null
   const infoQuery = useRecordedWatchInfo({
@@ -224,6 +237,7 @@ export function RecordedStreamingWatchPage({
             onSnackbar={onSnackbar}
             readinessUrl={mediaSource?.readinessUrl}
             recordedStreamDuration={durationQuery.data ?? undefined}
+            recordedTarget={recordedTarget}
             sourceKind={mediaSource?.sourceKind}
             streamingType={route.value.streamingType}
             streamStartUrl={mediaSource?.streamStartUrl}
