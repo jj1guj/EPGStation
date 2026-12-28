@@ -67,7 +67,7 @@ const createTrak = ({ handler, chunks, isWide = false, fixedSize = 0 }: Track, o
 const ftyp = box('ftyp', Buffer.from('isom'), u32(512));
 
 /** Interleaves the chunks of the tracks as an encoder does. The contents differ in every byte range. */
-const createMp4 = (tracks: Track[], { gap = 0, moovLast = false, extra = [] as Buffer[] } = {}) => {
+const createMp4 = (tracks: Track[], { gap = 0, moovLast = false, extra = [] as Buffer[], mvhd = u32(0, 0, 0, 1000, 0) } = {}) => {
     const layout = (base: number) => {
         let position = base;
         const offsets = tracks.map(() => [] as number[]);
@@ -84,7 +84,7 @@ const createMp4 = (tracks: Track[], { gap = 0, moovLast = false, extra = [] as B
     const createMoov = (base: number) =>
         box(
             'moov',
-            box('mvhd', Buffer.from('movie-header')),
+            box('mvhd', mvhd),
             ...tracks.map((track, index) => createTrak(track, layout(base).offsets[index])),
             box('udta', Buffer.from('metadata')),
             ...extra,
@@ -216,6 +216,27 @@ describe('the audio of a recorded MP4 [MD-2.13]', () => {
             }
         }
         expect(await read(track.createReadStream(0, 1))).toEqual(whole.subarray(0, 2));
+    });
+
+    it.each([
+        ['32-bit', u32(0, 0, 0, 1000, 100_000)],
+        ['64-bit', u32(1 << 24, 0, 0, 0, 0, 1000, 0, 100_000)],
+    ])('sends 20 seconds at once and the rest at four times the playback speed (%s length)', async (_name, mvhd) => {
+        // 100 seconds of 100 bytes each; the gap keeps every chunk in a read of its own.
+        const chunks = Array.from({ length: 10 }, () => [1000]);
+        const { file } = createMp4([{ handler: 'soun', chunks }], { gap: 1_100_000, mvhd });
+        const track = (await loadMp4AudioTrack(await save(file)))!;
+        const startedAt = performance.now();
+        const stream = track.createReadStream(0, track.size - 1);
+        let received = 0;
+        for await (const part of stream) {
+            received += (part as Buffer).length;
+            if (received >= track.size - 10_000 + 4000) break;
+        }
+        const seconds = (performance.now() - startedAt) / 1000;
+        // 4000 bytes: 2000 at once, one chunk that overdraws, and 1000 bytes at 400 bytes per second.
+        expect(seconds).toBeGreaterThan(2);
+        expect(seconds).toBeLessThan(5);
     });
 
     it('notices that a file was replaced', async () => {

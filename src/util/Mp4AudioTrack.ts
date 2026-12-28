@@ -1,11 +1,16 @@
 import { FileHandle, open } from 'fs/promises';
 import { Readable } from 'stream';
+import { setTimeout as sleep } from 'timers/promises';
 
 /** Upper limit of the `moov` box read into memory. */
 const MAX_MOOV_SIZE = 128 * 1024 * 1024;
 /** Audio chunks lie scattered between the video; this much of the file is read at a time. */
 const READ_SPAN = 1024 * 1024;
 const MAX_CACHED_TRACKS = 4;
+/** Audio sent at once, in seconds of playback. */
+const BURST_SECONDS = 20;
+/** Speed after that, as a multiple of the playback speed. */
+const PACE = 4;
 
 interface Box {
     type: string;
@@ -120,6 +125,16 @@ const readChunks = (moov: Buffer, trak: Box): { source: number; size: number; wr
     return chunks;
 };
 
+/** Seconds, or 0 when the file does not tell. */
+const readDuration = (moov: Buffer, mvhd: Box | undefined): number => {
+    if (mvhd === undefined || mvhd.end - mvhd.body < (moov[mvhd.body] === 1 ? 32 : 20)) return 0;
+    const isWide = moov[mvhd.body] === 1;
+    const timescale = moov.readUInt32BE(mvhd.body + (isWide ? 20 : 12));
+    const duration = isWide ? Number(moov.readBigUInt64BE(mvhd.body + 24)) : moov.readUInt32BE(mvhd.body + 16);
+
+    return timescale === 0 ? 0 : duration / timescale;
+};
+
 const createTrack = (filePath: string, ftyp: Buffer, source: Buffer): Mp4AudioTrack => {
     const root = readBoxes(source, 0, source.length)[0];
     const children = readBoxes(source, root.body, root.end);
@@ -166,11 +181,22 @@ const createTrack = (filePath: string, ftyp: Buffer, source: Buffer): Mp4AudioTr
     }
     mdat.writeBigUInt64BE(BigInt(position - ftyp.length - moov.length), 8);
     const header = Buffer.concat([ftyp, moov, mdat]);
+    const duration = readDuration(
+        source,
+        children.find(item => item.type === 'mvhd'),
+    );
+    const bytesPerSecond = duration > 0 ? (position - header.length) / duration : Infinity;
 
     return {
         size: position,
         createReadStream: (start, end) =>
-            Readable.from(readRange(filePath, header, chunks, start, end + 1), { objectMode: false }),
+            Readable.from(
+                pace(readRange(filePath, header, chunks, start, end + 1), {
+                    freeBytes: Math.max(0, header.length - start),
+                    bytesPerSecond,
+                }),
+                { objectMode: false },
+            ),
     };
 };
 
@@ -197,6 +223,27 @@ const findFirstChunk = (chunks: AudioChunk[], position: number): number => {
 
     return low;
 };
+
+/**
+ * Browsers read minutes of audio ahead. On a slow connection that takes the bandwidth away from the
+ * video of the same recording, which then stops for lack of data.
+ */
+async function* pace(
+    source: AsyncIterable<Buffer>,
+    { freeBytes, bytesPerSecond }: { freeBytes: number; bytesPerSecond: number },
+): AsyncGenerator<Buffer> {
+    const burst = bytesPerSecond * BURST_SECONDS;
+    const rate = bytesPerSecond * PACE;
+    let available = burst + freeBytes;
+    let updatedAt = performance.now();
+    for await (const chunk of source) {
+        if (available < 0) await sleep((-available / rate) * 1000);
+        yield chunk;
+        const now = performance.now();
+        available = Math.min(Math.max(burst, available), available + ((now - updatedAt) / 1000) * rate) - chunk.length;
+        updatedAt = now;
+    }
+}
 
 async function* readRange(
     filePath: string,
