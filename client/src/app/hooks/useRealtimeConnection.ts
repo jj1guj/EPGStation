@@ -1,8 +1,6 @@
 import type { QueryClient } from '@tanstack/react-query'
-import { useCallback, useEffect, useRef, useState, type MutableRefObject } from 'react'
-import type { Location, NavigateFunction } from 'react-router-dom'
+import { useEffect } from 'react'
 import type { ShellSnackbarState } from '../AppShell'
-import { createFullRoutePath, createFullRoutePathFromBrowserHash } from '../lib/routePath'
 import { hasSocketIOPort, type ActiveServerConfig } from '../lib/serverConfigSelectors'
 import {
   DISCONNECT_MESSAGE,
@@ -20,51 +18,26 @@ import {
   invalidateRealtimeQueries,
 } from '../realtimeInvalidation'
 
+/** Shorter interruptions are normal on a phone and need no attention. */
+const DISCONNECT_NOTICE_DELAY_MS = 10_000
+
 export interface RealtimeConnectionInput {
   realtimeConnectionFactory: RealtimeConnectionFactory | undefined
   realtimeConnectionConnector: RealtimeConnectionConnector | undefined
   activeServerConfig: ActiveServerConfig
-  location: Location
   queryClient: QueryClient
-  navigate: NavigateFunction
   showSnackbar: (snackbar: ShellSnackbarState) => void
   refreshVersion: (options: { notifyOnFailure: boolean }) => Promise<void>
-  latestFullRouteRef: MutableRefObject<string>
-  suppressedRouteSnackbarClosesRef: MutableRefObject<number>
 }
 
 export function useRealtimeConnection({
   realtimeConnectionFactory,
   realtimeConnectionConnector,
   activeServerConfig,
-  location,
   queryClient,
-  navigate,
   showSnackbar,
   refreshVersion,
-  latestFullRouteRef,
-  suppressedRouteSnackbarClosesRef,
-}: RealtimeConnectionInput): boolean {
-  const wasDisconnected = useRef(false)
-  const previousDisconnectedFullRoute = useRef(createFullRoutePath(location))
-  const reconnectDashboardTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
-  const reconnectSnackbarTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
-  const [isDisconnected, setIsDisconnected] = useState(false)
-  const clearReconnectTimers = useCallback(() => {
-    if (reconnectDashboardTimer.current !== undefined) {
-      clearTimeout(reconnectDashboardTimer.current)
-      reconnectDashboardTimer.current = undefined
-    }
-    if (reconnectSnackbarTimer.current !== undefined) {
-      clearTimeout(reconnectSnackbarTimer.current)
-      reconnectSnackbarTimer.current = undefined
-    }
-  }, [])
-
-  useEffect(() => {
-    return clearReconnectTimers
-  }, [clearReconnectTimers])
-
+}: RealtimeConnectionInput): void {
   useEffect(() => {
     const resolveRealtimeConnectionFactory = (): RealtimeConnectionFactory | undefined => {
       if (realtimeConnectionFactory !== undefined) {
@@ -120,52 +93,47 @@ export function useRealtimeConnection({
       }
     }
 
+    let isDisconnected = false
+    let isNotified = false
+    let noticeTimer: ReturnType<typeof setTimeout> | undefined
+
+    const scheduleNotice = () => {
+      clearTimeout(noticeTimer)
+      noticeTimer = setTimeout(() => {
+        isNotified = true
+        showSnackbar({
+          text: DISCONNECT_MESSAGE,
+          severity: 'error',
+        })
+      }, DISCONNECT_NOTICE_DELAY_MS)
+    }
     const handleDisconnect = () => {
-      wasDisconnected.current = true
-      /* v8 ignore next -- jsdom: createFullRoutePathFromBrowserHash() only returns null without a `window`, which this mounted effect always has in jsdom */
-      previousDisconnectedFullRoute.current =
-        createFullRoutePathFromBrowserHash() ?? latestFullRouteRef.current
-      setIsDisconnected(true)
-      showSnackbar({
-        text: DISCONNECT_MESSAGE,
-        severity: 'error',
-      })
+      isDisconnected = true
+      scheduleNotice()
     }
     const handleConnect = () => {
-      if (!wasDisconnected.current) {
+      if (!isDisconnected) {
         return
       }
-
-      wasDisconnected.current = false
-      setIsDisconnected(false)
-      const restoreRoute = previousDisconnectedFullRoute.current
+      isDisconnected = false
+      clearTimeout(noticeTimer)
+      // The route stays as it is: leaving it would stop the video that is being watched.
       invalidateRealtimeQueries({
         queryClient,
         queryKeys: REALTIME_RECONNECT_QUERY_KEYS,
       })
-
-      clearReconnectTimers()
-      suppressedRouteSnackbarClosesRef.current = 2
-      navigate('/', {
-        replace: true,
-      })
-      // Unmounting clears both of these timers via clearReconnectTimers (see the effect above),
-      // so by the time either callback below can run, the component is guaranteed to still be
-      // mounted; there is no unmounted-but-still-firing case to guard against here.
-      reconnectDashboardTimer.current = setTimeout(() => {
-        reconnectDashboardTimer.current = undefined
-
-        navigate(restoreRoute, {
-          replace: true,
+      if (isNotified) {
+        isNotified = false
+        showSnackbar({
+          text: RECONNECT_MESSAGE,
         })
-        reconnectSnackbarTimer.current = setTimeout(() => {
-          reconnectSnackbarTimer.current = undefined
-
-          showSnackbar({
-            text: RECONNECT_MESSAGE,
-          })
-        }, 0)
-      }, 0)
+      }
+    }
+    const handleVisibilityChange = () => {
+      // A suspended page wakes up with the time already over, before it could reconnect.
+      if (!document.hidden && isDisconnected && !isNotified) {
+        scheduleNotice()
+      }
     }
     const handleUpdateStatus = () => {
       // version の取得完了を待ってから invalidate すると、応答が返らない要求が 1 つあるだけで
@@ -186,12 +154,15 @@ export function useRealtimeConnection({
       })
     }
 
+    document.addEventListener('visibilitychange', handleVisibilityChange)
     connection.on('disconnect', handleDisconnect)
     connection.on('connect', handleConnect)
     connection.on('updateStatus', handleUpdateStatus)
     connection.on('updateEncode', handleUpdateEncode)
 
     return () => {
+      clearTimeout(noticeTimer)
+      document.removeEventListener('visibilitychange', handleVisibilityChange)
       connection?.off('disconnect', handleDisconnect)
       connection?.off('connect', handleConnect)
       connection?.off('updateStatus', handleUpdateStatus)
@@ -200,16 +171,10 @@ export function useRealtimeConnection({
     }
   }, [
     activeServerConfig,
-    clearReconnectTimers,
-    latestFullRouteRef,
-    navigate,
     queryClient,
     realtimeConnectionConnector,
     realtimeConnectionFactory,
     refreshVersion,
     showSnackbar,
-    suppressedRouteSnackbarClosesRef,
   ])
-
-  return isDisconnected
 }

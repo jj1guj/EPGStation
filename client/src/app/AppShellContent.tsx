@@ -125,7 +125,7 @@ export function AppShellContent(props: AppShellContentProps) {
       ),
     [navigationTimestampProvider, routePathname, routeSearch],
   )
-  const { latestFullRouteRef, saveCurrentRouteScrollPosition } = useRouteScrollRestoration({
+  const { saveCurrentRouteScrollPosition } = useRouteScrollRestoration({
     location,
     timestampNormalizedRoutePath,
     scrollHistory,
@@ -144,17 +144,13 @@ export function AppShellContent(props: AppShellContentProps) {
     onDrawerUserStateChange,
     saveCurrentRouteScrollPosition,
   })
-  const isDisconnected = useRealtimeConnection({
+  useRealtimeConnection({
     realtimeConnectionFactory,
     realtimeConnectionConnector,
     activeServerConfig,
-    location,
     queryClient,
-    navigate,
     showSnackbar,
     refreshVersion,
-    latestFullRouteRef,
-    suppressedRouteSnackbarClosesRef,
   })
 
   useIOSAddressBarFix(location, viewportWidth)
@@ -246,7 +242,6 @@ export function AppShellContent(props: AppShellContentProps) {
         drawerHeaderTitle={resolveDashboardTitle({ version: activeDashboardVersion })}
         snackbar={activeSnackbar}
         onSnackbarClose={closeSnackbar}
-        isDisconnected={isDisconnected}
       >
         <Routes location={routeLocationOverride}>
           <Route

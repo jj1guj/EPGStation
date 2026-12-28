@@ -159,7 +159,7 @@ export function useRecordedUploadRun({
     // (AppShellContent) replaces it with a newly generated one on the next render.
     // `useRouteScrollRestoration` closes the active snackbar on every route-key change, which
     // would otherwise immediately dismiss the "アップロード完了" snackbar shown above; suppress
-    // that one upcoming close the same way `useRealtimeConnection`'s reconnect-restore does.
+    // that one upcoming close.
     suppressRouteSnackbarClose(1)
     navigate(RECORDED_UPLOAD_PATH)
   }

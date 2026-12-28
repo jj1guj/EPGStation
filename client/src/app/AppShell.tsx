@@ -29,7 +29,6 @@ export interface AppShellProps {
   drawerHeaderTitle?: string
   snackbar?: ShellSnackbarState
   onSnackbarClose?: (snackbar: ShellSnackbarState) => void
-  isDisconnected?: boolean
   children: ReactNode
 }
 
@@ -43,7 +42,6 @@ export function AppShell({
   drawerHeaderTitle = 'EPGStation',
   snackbar,
   onSnackbarClose,
-  isDisconnected = false,
   children,
 }: AppShellProps) {
   useViewportHeightVariable()
@@ -120,9 +118,6 @@ export function AppShell({
           {children}
         </main>
       </Box>
-      {isDisconnected ? (
-        <Box className={styles.disconnectedOverlay} data-testid="disconnected-overlay" />
-      ) : undefined}
       <ShellSnackbarHost snackbar={snackbar} onSnackbarClose={onSnackbarClose} />
     </Box>
   )

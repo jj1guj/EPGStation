@@ -16,8 +16,7 @@ export interface AppRouteProps extends RoutedApiRepositories {
   onNavigationClick: () => void
   showSnackbar: (snackbar: ShellSnackbarState) => void
   /**
-   * Marks the next `count` route changes as not closing the currently shown snackbar (mirrors
-   * the reconnect-restore use of `suppressedRouteSnackbarClosesRef` in `useRealtimeConnection`).
+   * Marks the next `count` route changes as not closing the currently shown snackbar.
    * Screens that navigate right after showing a success snackbar (e.g. Recorded Upload's
    * post-upload `?timestamp=<number>` route refresh, requirement 3.13) call this first so the
    * route-change snackbar-close in `useRouteScrollRestoration` does not immediately dismiss it.

@@ -221,18 +221,19 @@ freshness と reconnect behavior を確認できる。
 2. application state update event を受信したとき、EPGStation フロントエンドは表示中の version 情報を refresh する。
 3. version 情報を取得できないとき、EPGStation フロントエンドは error snackbar `バージョン情報取得に失敗`
    でユーザーへ通知する。
-4. realtime connection が disconnected の間、EPGStation フロントエンドは full-screen disconnected overlay を表示する。
-5. disconnected 後に realtime connection が restored したとき、EPGStation フロントエンドは Dashboard
-   route を経由してから以前の full route を復元する。
-6. disconnected 後に realtime
-   connection が restored したとき、EPGStation フロントエンドは reconnect が完了したことをユーザーへ通知する。
+4. realtime connection が disconnected の間も、EPGStation フロントエンドは画面を覆わず、操作を妨げない。realtime connection は
+   更新の通知だけに使い、番組表、録画、再生はそれとは別の通信で動くためである。
+5. disconnected 後に realtime connection が restored したとき、EPGStation フロントエンドは route を変えない（再生中の
+   player を作り直さない）。表示中のデータは 22 に従って更新する。
+6. `接続が切断されました` を表示した後に realtime connection が restored したとき、EPGStation フロントエンドは
+   `再接続されました` snackbar を表示する。表示していなければ何も表示しない。
 7. route が変更されたとき、EPGStation フロントエンドは表示中 snackbar を閉じ、scroll history state を更新し、browser
    history restore ではない通常遷移では active page scroll container を `{ x: 0, y: 0 }` に戻す。
 8. navigation drawer header には現在の version string を表示し、route change と application state update
    event 後の version refresh 結果を反映する。
-9. realtime connection が disconnected したとき、EPGStation フロントエンドは `接続が切断されました`
-   snackbar を表示する。
-10. realtime connection restored は、過去に disconnected overlay を表示した後の socket connect 成功として扱う。
+9. realtime connection の disconnected が 10 秒続いたとき、EPGStation フロントエンドは `接続が切断されました`
+   snackbar を 1 回表示する。page が visible に戻ったときは、その時点から 10 秒を数え直す。
+10. realtime connection restored は、過去に disconnected になった後の socket connect 成功として扱う。
 11. disconnected snackbar の timeout は通常 snackbar
     default に従い、永続表示に変更しない。永続表示へ変える場合は別の intentional change として扱う。
 12. フロントエンド起動時の server configuration 取得に失敗したとき、EPGStation フロントエンドは error snackbar
@@ -272,7 +273,7 @@ freshness と reconnect behavior を確認できる。
     と server configuration の初期解決を妨げずに、失敗内容を console error として記録する。
 24. snackbar を表示している間に別の snackbar を表示するとき、EPGStation フロントエンドは後から表示した snackbar
     を、前の snackbar の残り時間ではなく自身の `timeout` の間表示する。前の snackbar の自動消去が、後から表示した
-    snackbar を閉じたり、表示される前に取り消したりしてはならない。たとえば、切断の約 1 秒後に再接続した場合も
+    snackbar を閉じたり、表示される前に取り消したりしてはならない。たとえば、`接続が切断されました` の表示中に再接続した場合も
     `再接続されました` を `timeout` の間表示する。
 
 ### 要求 7: dark theme shell coverage

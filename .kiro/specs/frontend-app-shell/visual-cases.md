@@ -60,8 +60,6 @@ feedback が routed screen に依存せず安定することを検証する。
 - snackbar は bottom placement の newest-visible contract とし、複数 request は `snackbarRequests.order`
   に従う。snackbar は title bar、drawer、routed content を押し出さない。light/dark theme の両方で message と `閉じる`
   action は白文字で表示し、dark theme text token や black foreground に戻った場合は failure とする。
-- disconnected overlay は centered message、scrim、focus trap なしの visual contract とする。message 文言は synthetic
-  fixture の `connectionState` で決め、実 host や endpoint を表示しない。
 - icon-only controls と Settings navigation icon / Material Symbols fallback は dark theme でも foreground
   token を使い、background と同化しないことを contrast assertion で確認する。
 - navigation drawer は closed route の確認だけでは確認済みにしない。desktop/mobile/device の drawer open

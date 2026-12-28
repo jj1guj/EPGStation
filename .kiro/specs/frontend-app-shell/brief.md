@@ -15,7 +15,7 @@ EPGStation の利用者は、番組表、予約、録画済みなどすべての
 
 - navigation item が `GET /config` の内容（放送波、live 配信）と保存済み settings から決定的に生成され、現在 route に対応する item だけが選択状態になる。
 - drawer が desktop では常設、mobile では overlay として振る舞い、item click で route 移動と drawer close が期待どおりに起きる。
-- version 表示、切断 overlay と再接続 snackbar、theme 反映が全画面で同じ挙動になる。
+- version 表示、切断と再接続の snackbar、theme 反映が全画面で同じ挙動になる。
 - 各 routed screen は TitleBar / EditTitleBar の共通部品契約に従い、title と edit mode の切替を screen 側で描画できる。
 
 ## 方針

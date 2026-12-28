@@ -124,7 +124,7 @@ client/src/
 ├── app/
 │   ├── AppRoot.tsx                # HashRouter / QueryClient / MUI theme provider と shell state の配線
 │   ├── AppShellContent.tsx        # navigation item、選択判定、shell 用 hook の合成と AppShell の描画
-│   ├── AppShell.tsx               # shell layout（drawer host、main、切断 overlay、snackbar host）
+│   ├── AppShell.tsx               # shell layout（drawer host、main、snackbar host）
 │   ├── AppShell.module.css
 │   ├── appProps.ts                # AppProps、RoutedApiRepositories、MOBILE_NAVIGATION_CLICK_DELAY_MS
 │   ├── components/
@@ -133,7 +133,7 @@ client/src/
 │   ├── hooks/
 │   │   ├── useServerConfigState.ts      # GET /config、GET /version、bootstrap channels の取得と version 状態
 │   │   ├── useShellSnackbar.ts          # snackbar 状態と route 変更時の close 抑制
-│   │   ├── useRealtimeConnection.ts     # Socket.IO 接続、切断 overlay、再接続 route 復元、query 無効化
+│   │   ├── useRealtimeConnection.ts     # Socket.IO 接続、切断と再接続の通知、query 無効化
 │   │   ├── useRouteScrollRestoration.ts # route 変更時の scroll 保存 / 復元
 │   │   ├── useNavigationItemClick.ts    # drawer item click と mobile drawer close 後の遅延遷移
 │   │   ├── useIOSAddressBarFix.ts       # iOS 向け fix-address-bar2 class の付与
@@ -222,8 +222,8 @@ schema を直接所有しない構造にする。
 | PageController    | Feature Routing   | route 初期化、title、fetch、loading/error/empty を統括する。                                                                                                                                                                                                              | 1.1-1.7, 2.1-2.12, 4.1-4.8, 6.4-6.11 | frontend-settings-storage / frontend-app-shell / EPGStation API | 状態管理    |
 | QueryController   | Feature Routing   | path/query/local UI input を typed model に変換する。                                                                                                                                                                                                                     | 3.1-3.14, 5.1-5.22                  | frontend-settings-storage / frontend-app-shell / EPGStation API | Service     |
 | ApiRepository     | Feature API       | requirements で定義された endpoint request と typed error 変換を扱う。                                                                                                                                                                                                    | 1.1-1.7, 6.1-6.3, 6.8, 6.9          | frontend-settings-storage / frontend-app-shell / EPGStation API | API         |
-| ActionController  | Feature Service   | navigation click、drawer toggle、route move、route boundary timestamp normalization、version refresh、reconnect restore、navigation regeneration request、snackbar close、scroll history shared contract だけを扱う。screen-specific menu/dialog/bulk action は扱わない。 | 2.2, 3.10, 3.16, 5.4-5.22, 6.1-6.24 | frontend-settings-storage / frontend-app-shell / EPGStation API | Service/API |
-| DialogCoordinator | Feature UI        | App Shell 固有の disconnected overlay、snackbar host visibility、scroll-data completion 待機を扱う。screen-specific dialog/menu/focus は扱わない。                                                                                                                        | 6.4, 6.6, 6.7, 6.14, 6.15           | frontend-app-shell                                              | 状態管理    |
+| ActionController  | Feature Service   | navigation click、drawer toggle、route move、route boundary timestamp normalization、version refresh、navigation regeneration request、snackbar close、scroll history shared contract だけを扱う。screen-specific menu/dialog/bulk action は扱わない。 | 2.2, 3.10, 3.16, 5.4-5.22, 6.1-6.24 | frontend-settings-storage / frontend-app-shell / EPGStation API | Service/API |
+| DialogCoordinator | Feature UI        | App Shell 固有の snackbar host visibility、scroll-data completion 待機を扱う。screen-specific dialog/menu/focus は扱わない。                                                                                                                        | 6.4, 6.6, 6.7, 6.14, 6.15           | frontend-app-shell                                              | 状態管理    |
 | StorageAdapter    | Shared Boundary   | App Shell が読む theme/navigation/PWA settings だけを consumer として扱う。settings default/backfill と隣接 workflow storage は所有しない。                                                                                                                               | 1.3, 3.4-3.10, 3.15, 3.16, 6.7      | frontend-settings-storage                                       | 状態管理    |
 
 ### ページ制御（PageController）
@@ -287,7 +287,7 @@ schema を直接所有しない構造にする。
 
 | 項目 | 詳細                                                                                                     |
 | ---- | -------------------------------------------------------------------------------------------------------- |
-| 意図 | navigation click、drawer toggle、route move、version refresh、reconnect restore、snackbar close を扱う。 |
+| 意図 | navigation click、drawer toggle、route move、version refresh、snackbar close を扱う。 |
 | 要件 | 2.2, 3.10, 5.4-5.22, 6.1-6.24                                                                            |
 
 **責務と制約**
@@ -309,13 +309,12 @@ schema を直接所有しない構造にする。
 
 | 項目 | 詳細                                                      |
 | ---- | --------------------------------------------------------- |
-| 意図 | disconnected overlay と snackbar host visibility を扱う。 |
+| 意図 | snackbar host visibility を扱う。 |
 | 要件 | 6.4, 6.6, 6.7, 6.14, 6.15                                 |
 
 **責務と制約**
 
 - App Shell は screen-specific dialog/menu を所有しない。
-- disconnected overlay は connection state に従って表示/非表示を切り替える。
 - snackbar host は route change 時の close と request 表示だけを扱う。
 
 ### ストレージアダプター（StorageAdapter）
@@ -340,10 +339,10 @@ path を二重に結合しない。
 | -------- | -------------------------------------------- | --------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
 | GET      | /config                                      | none                                                                        | server configuration for live/guide/navigation capability                                            | initial fetch failure shows `設定ダウンロードに失敗しました` (`color=error`, `timeout=5000`)                         |
 | GET      | /version                                     | none                                                                        | version string                                                                                       | failure shows `バージョン情報取得に失敗` (`color=error`)                                                             |
-| EVENT    | socket.io disconnect                         | socket disconnect                                                           | disconnected overlay visible                                                                         | `接続が切断されました` snackbar                                                                                      |
+| EVENT    | socket.io disconnect                         | socket disconnect                                                           | 画面は変えない | 10 秒続いたら `接続が切断されました` snackbar |
 | EVENT    | socket.io initialize                         | socket initialize result                                                    | socket instance                                                                                      | null result shows `SocketIO の初期設定に失敗しました` (`color=error`)                                                |
 | EVENT    | dev proxy `/api/config` socketIOPort rewrite | React dev server receives backend config with a backend-only Socket.IO port | rewrite `socketIOPort` to the browser-facing dev server port before returning config to the browser  | no change to the client-side Socket.IO connector implementation is required; `/socket.io` proxy becomes usable from desktop and other terminals |
-| EVENT    | socket.io connect after disconnect           | previous full route                                                         | routed server state query invalidation, then two-step restore via Dashboard then previous full route | route restore (`navigate` call) の失敗を捕捉する notification は無い                                                              |
+| EVENT    | socket.io connect after disconnect           | none                                                                        | routed server state query invalidation。route は変えない | 切断を通知していた場合だけ `再接続されました` snackbar |
 | EVENT    | socket.io updateStatus                       | application state update                                                    | Socket.IO invalidation matrix の query を invalidate し、`refreshVersion({ notifyOnFailure: false })` で version も refresh する（version 取得失敗は通知しない）                                                     | `refreshVersion` の failure は snackbar を出さない                                                                |
 
 #### Socket.IO query invalidation matrix
@@ -376,12 +375,10 @@ event、他端末 refetch までを通す検証を網羅確認とする。
 
 #### Socket.IO reconnect invalidation matrix
 
-realtime restore は `disconnect` 後の `connect` success で `navigate('/', { replace: true })`、`setTimeout(..., 0)` 後の
-previous full route restore を実行する。これにより各 routed page の route watcher が再実行され、`updateStatus`
-event が配送されなかった切断中の変更も route fetch として取り直される。React Query の fresh cache が再利用されて再取得が
-省略されないよう、reconnect success 時に設定画面以外の routed server state
-query を明示的に invalidate してから Dashboard 経由の restore を開始する。`window.location.reload()`、`window.location`
-navigation、Vite HMR full reload には依存してはならない。
+`disconnect` 後の `connect` success で、設定画面以外の routed server state query を明示的に invalidate する。これにより
+`updateStatus` event が配送されなかった切断中の変更も取り直される。route は変えない。route を離れると再生中の player が
+作り直され、再生が途切れるためである。`window.location.reload()`、`window.location` navigation、Vite HMR full reload には
+依存してはならない。
 
 | Event                      | Query key                            | 反映先                                                                |
 | -------------------------- | ------------------------------------ | --------------------------------------------------------------------- |
@@ -558,10 +555,7 @@ icon 列は `client/src/app/navigation/items.ts` の実装と一致する。
 
 route change 時の snackbar close は、`useRouteScrollRestoration.ts` の effect が無条件に
 `snackbarState.close()` を呼ぶ。ただし `suppressedRouteSnackbarClosesRef` が正の間は close を抑制する。
-この ref は reconnect 復元（`useRealtimeConnection.ts` の two-step restore、`navigate('/', { replace: true })` の後に
-previous full route へ `replace` する 2 回の route change）の直前に `2` へ設定され、restore が発生させる
-2 回の route change close を消費してから通常の無条件 close に戻る。これにより reconnect 成功後に表示する
-`再接続されました` snackbar が、restore 自体の route change によって即座に閉じられることを防ぐ。
+この ref は、録画のアップロード完了後のように、snackbar を表示したまま route を移る画面が、その route change の回数を設定する。
 
 - route change 時に visible snackbar を閉じ、scroll history state を更新する。React Router は scroll position を
   保存しないため、browser history restore ではない通常の route 遷移では active page scroll container を即時
@@ -599,11 +593,10 @@ previous full route へ `replace` する 2 回の route change）の直前に `2
   catch を持たない。
 - Navigation drawer header には version string 表示 slot を持ち、route change と Socket.IO `updateStatus` 後の version
   refresh 結果を反映する。
-- disconnect 中は full-screen overlay を表示し、disconnect 時に `接続が切断されました`
-  snackbar を表示する。disconnect 後の connect success では設定画面以外の routed server state
-  query を invalidate し、`navigate('/', { replace: true })`、`setTimeout(..., 0)` の待機、previous full route への
-  `replace`、`setTimeout(..., 0)` の待機、 `再接続されました` snackbar の順で復元する。restore
-  failure の catch/通知分岐は持たない。
+- disconnect が 10 秒続いたら `接続が切断されました` snackbar を表示する。短い切断は携帯端末では日常的に起き、再生や一覧の
+  取得には影響しないため、通知しない。iOS は page の停止中に時間切れとなった timer を復帰直後に実行するため、visible に
+  戻った時点から数え直す。disconnect 後の connect success では設定画面以外の routed server state query を invalidate し、
+  切断を通知していた場合だけ `再接続されました` snackbar を表示する。
 - theme は saved settings と OS preference から起動時と settings save/preview に同期する。settings
   default/backfill は所有しない。
 - 起動時の theme・navigation・dashboard・PWA の設定読取りは、`localStorage` の getter 自体が拒否される場合も
@@ -939,7 +932,7 @@ contrast を個別に確認する。
 - `timestamp` 補完 `replace` が `AppRoutes` 配下を unmount しないこと（録画一覧の編集 mode が pagination を跨いで維持され、
   pagination 後の新しい行に対しても選択操作が機能すること）を RTL で検証する。
 - TitleBar slot/title click/EditTitleBar close/select/delete event を検証する。
-- disconnect overlay、two-step restore、version refresh failure snackbar、route change snackbar close、history
+- version refresh failure snackbar、route change snackbar close、history
   restore 時の pre-visible scroll application を E2E で確認する。
 
 ## セキュリティとプライバシー
