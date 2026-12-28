@@ -1,0 +1,25 @@
+.frame {
+  line-height: 0;
+  position: relative;
+}
+
+.frame > img {
+  box-sizing: border-box;
+  width: 100%;
+}
+
+.track {
+  background: rgb(255 255 255 / 45%);
+  bottom: 0;
+  height: 4px;
+  left: 0;
+  pointer-events: none;
+  position: absolute;
+  right: 0;
+}
+
+.bar {
+  background: #f00;
+  display: block;
+  height: 100%;
+}

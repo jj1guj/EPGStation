@@ -1,6 +1,7 @@
 import { useState, type RefObject } from 'react'
 import type { ShellSnackbarState } from '@/app/AppShell'
 import { RecordedItemMenu } from '@/features/recorded'
+import { RecordedWatchProgress } from '@/features/recorded/components/RecordedWatchProgress'
 import {
   hasRecordedDropError,
   itemSecondaryText,
@@ -33,19 +34,21 @@ function SummaryThumbnail({
       ? undefined
       : `./api/thumbnails/${item.thumbnails[0]}`
   const imagePath = thumbnailPath === undefined || hasLoadFailed ? './img/noimg.png' : thumbnailPath
+  const imageClassName =
+    thumbnailPath === undefined || hasLoadFailed
+      ? `${styles.noImage} ${className}`
+      : `${styles.thumbnail} ${className}`
 
   return (
-    <img
-      alt={`${label} サムネイル`}
-      className={
-        thumbnailPath === undefined || hasLoadFailed
-          ? `${styles.noImage} ${className}`
-          : `${styles.thumbnail} ${className}`
-      }
-      data-testid={thumbnailPath === undefined || hasLoadFailed ? noImageTestId : thumbnailTestId}
-      src={imagePath}
-      onError={() => setHasLoadFailed(true)}
-    />
+    <RecordedWatchProgress item={item} className={imageClassName}>
+      <img
+        alt={`${label} サムネイル`}
+        className={imageClassName}
+        data-testid={thumbnailPath === undefined || hasLoadFailed ? noImageTestId : thumbnailTestId}
+        src={imagePath}
+        onError={() => setHasLoadFailed(true)}
+      />
+    </RecordedWatchProgress>
   )
 }
 

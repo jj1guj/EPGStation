@@ -16,6 +16,7 @@ import {
 } from '../lib/recordedFormat'
 import type { RecordedLayout } from '../lib/recordedFormat'
 import { RecordedItemMenu } from './RecordedItemMenu'
+import { RecordedWatchProgress } from './RecordedWatchProgress'
 
 export function RecordedThumbnail({ item, label }: { item: RecordedListItem; label: string }) {
   const [hasLoadFailed, setHasLoadFailed] = useState(false)
@@ -25,16 +26,19 @@ export function RecordedThumbnail({ item, label }: { item: RecordedListItem; lab
       : `./api/thumbnails/${item.thumbnails[0]}`
   const isFallbackImage = thumbnailPath === undefined || hasLoadFailed
   const imagePath = isFallbackImage ? './img/noimg.png' : thumbnailPath
+  const className = isFallbackImage ? styles.noImage : styles.thumbnail
 
   return (
-    <img
-      alt={`${label} サムネイル`}
-      className={isFallbackImage ? styles.noImage : styles.thumbnail}
-      data-thumbnail-state={isFallbackImage ? 'fallback' : 'loaded'}
-      data-testid={isFallbackImage ? 'recorded-no-image' : 'recorded-thumbnail'}
-      src={imagePath}
-      onError={() => setHasLoadFailed(true)}
-    />
+    <RecordedWatchProgress item={item} className={className}>
+      <img
+        alt={`${label} サムネイル`}
+        className={className}
+        data-thumbnail-state={isFallbackImage ? 'fallback' : 'loaded'}
+        data-testid={isFallbackImage ? 'recorded-no-image' : 'recorded-thumbnail'}
+        src={imagePath}
+        onError={() => setHasLoadFailed(true)}
+      />
+    </RecordedWatchProgress>
   )
 }
 

@@ -29,6 +29,11 @@ Recorded は録画済み一覧、詳細、watch/streaming/upload への入口を
 4. list data を表示するとき、EPGStation フロントエンドは current responsive contract に従って table / large card / small
    card を切り替える。
 5. thumbnail がない、または load に失敗したとき、EPGStation フロントエンドは no-image asset を表示する。
+   途中まで見た録画（`frontend-video-playback` の要求 7 で再生位置が保存されている録画）では、thumbnail（no-image を含む）の
+   下端に、見た割合を赤いバー（`role="progressbar"`、名前 `視聴済み`、値は 0〜100 の整数）で重ねて表示する。割合は、同じ録画の
+   video file のうち最後に保存した再生位置を、その総尺（未確定の場合は番組の長さ）で割ったものとし、0 より大きければ幅を 2% 以上
+   とする。録画の詳細の thumbnail も同じとする。table 表示（thumbnail を持たない）と、録画ではなく directory を表す再生リスト
+   一覧には表示しない。再生位置の保存と削除に追従して、他の tab の変更も含めて表示を更新する。
 6. page change 時、EPGStation フロントエンドは current query を維持しつつ page query を更新する。
 7. `GET /recorded` fetch option は
    `isHalfWidth=<isHalfWidthDisplayed>`、`limit=<recordedLength>`、`offset=(page-1)*recordedLength` を常に含める。

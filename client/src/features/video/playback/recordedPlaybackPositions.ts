@@ -130,3 +130,26 @@ export function readLatestPlaybackPosition(): RecordedPlaybackPosition | null {
 
   return latest?.entry ?? null
 }
+
+/** The saved positions as stored, for `useSyncExternalStore`: unchanged while nothing changed. */
+export function readPlaybackPositionsSnapshot(): string | null {
+  return readRaw()
+}
+
+/**
+ * How much of a recording was watched (0 to 1), from the file played last, or null when it is not
+ * partly watched. `programSeconds` stands in for a length that is not known yet.
+ */
+export function readWatchedRatio(
+  snapshot: string | null,
+  recordedId: number,
+  programSeconds: number,
+): number | null {
+  const entry = parse(snapshot).find((item) => item.recordedId === recordedId)
+  const duration = entry !== undefined && entry.duration > 0 ? entry.duration : programSeconds
+  if (entry === undefined || !(duration > 0)) {
+    return null
+  }
+
+  return Math.min(1, Math.max(0, entry.position / duration))
+}

@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from '@/App'
 import { createScrollHistory } from '@/app/scrollHistory'
+import { savePlaybackPosition } from '@/features/video/playback/recordedPlaybackPositions'
 import { DefaultSettingsFactory } from '@/shared/settings/defaultSettings'
 import {
   SyntheticRealtimeConnection,
@@ -22,6 +23,46 @@ describe('Dashboard item, thumbnail, guide and scroll edges', () => {
 
   afterEach(() => {
     vi.restoreAllMocks()
+  })
+
+  it('[AC 2.15] draws how far a recorded item was watched over its thumbnail', async () => {
+    savePlaybackPosition({
+      videoFileId: 5,
+      recordedId: 31,
+      position: 900,
+      duration: 1800,
+      path: '/recorded/watch?videoId=5&recordedId=31',
+      isInProgressRecording: false,
+    })
+    const dashboardRepository = createDashboardRepository()
+    vi.mocked(dashboardRepository.fetchRecorded).mockResolvedValue({
+      ok: true,
+      value: {
+        records: [
+          { id: 31, name: 'Watched', thumbnails: [7], startAt, endAt },
+          { id: 32, name: 'Not watched', thumbnails: [8], startAt, endAt },
+        ],
+        total: 2,
+      },
+    })
+    render(
+      <App
+        settings={new DefaultSettingsFactory().create()}
+        apiRepository={createShellRepository()}
+        dashboardApiRepository={dashboardRepository}
+        recordingApiRepository={createRecordingRepository()}
+        reservesApiRepository={createReservesRepository()}
+        osPrefersDark={false}
+        viewportWidth={1440}
+        initialDrawerState="none"
+      />,
+    )
+
+    const section = await screen.findByTestId('dashboard-section-recorded')
+    const bars = await within(section).findAllByRole('progressbar', { name: '視聴済み' })
+    expect(bars).toHaveLength(1)
+    expect(bars[0]).toHaveAttribute('aria-valuenow', '50')
+    expect(within(section).getAllByTestId('dashboard-recorded-thumbnail')).toHaveLength(2)
   })
 
   it('[AC 2.2] [AC 2.3] [AC 2.15] opens recorded detail from a recording row, ignores rows without an id, and routes MORE for recorded', async () => {
