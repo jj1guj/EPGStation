@@ -40,6 +40,7 @@ export function usePlaybackCompanionAudio({
 }: PlaybackCompanionAudioInput) {
   const audioRef = useRef<HTMLAudioElement | null>(null)
   const [unavailableUrl, setUnavailableUrl] = useState<string | null>(null)
+  const [isWaiting, setIsWaiting] = useState(false)
   const [isApplePlatform] = useState(() => detectIPhonePlatform() || detectIPadPlatform())
   // Stays true while the media URL is being replaced: iOS grants sound to the element the user
   // started, so the same <audio> has to be kept for the restarted stream.
@@ -92,6 +93,7 @@ export function usePlaybackCompanionAudio({
       const recorded = new RecordedCompanionAudio({
         ...common,
         leads: learnedLeads,
+        onWaitingChange: setIsWaiting,
         onUnavailable: () => {
           const wasPlaying = !audio.paused || !video.paused
           if (isAudioOnly) {
@@ -126,5 +128,5 @@ export function usePlaybackCompanionAudio({
     }
   }, [companionRef, effectiveMediaUrl, hlsPlayerRef, isActive, kind, lifecycleMode, videoRef])
 
-  return { audioRef, isAudioMounted, isActive }
+  return { audioRef, isAudioMounted, isActive, isWaiting }
 }

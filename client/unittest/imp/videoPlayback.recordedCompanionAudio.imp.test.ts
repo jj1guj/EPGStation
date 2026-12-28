@@ -122,12 +122,14 @@ function create({
 } = {}) {
   const onPlayRejected = vi.fn()
   const onUnavailable = vi.fn()
+  const onWaitingChange = vi.fn()
   const companion = new RecordedCompanionAudio({
     video: video.element as HTMLVideoElement,
     audio: audio.element as HTMLAudioElement,
     leads,
     onPlayRejected,
     onUnavailable,
+    onWaitingChange,
   })
   disposers.push(() => {
     companion.detach()
@@ -155,6 +157,7 @@ function create({
     leads,
     onPlayRejected,
     onUnavailable,
+    onWaitingChange,
     run,
     drift,
     start,
@@ -449,6 +452,49 @@ describe('RecordedCompanionAudio', () => {
       run(1)
       expect(audio.state.muted).toBe(false)
       expect(Math.abs(drift())).toBeLessThan(0.05)
+    })
+
+    it('[AC 6.9] goes silent when the video stands still without saying so', async () => {
+      const { video, audio, run, drift, start } = create()
+      await start()
+      const stoppedAt = audio.position
+      video.state.readyState = 2
+      run(0.4)
+      expect(audio.state.muted).toBe(true)
+      expect(audio.position - stoppedAt).toBeLessThan(0.45)
+      run(10)
+      expect(audio.seeks).toEqual([])
+      video.state.readyState = 4
+      run(1)
+      expect(audio.state.muted).toBe(false)
+      expect(audio.seeks).toHaveLength(1)
+      expect(Math.abs(drift())).toBeLessThan(0.05)
+    })
+
+    it('[AC 6.9] keeps the sound through the short stop of a video that has data', async () => {
+      const { video, audio, start, run } = create()
+      await start()
+      video.delays.start = 0.5
+      video.state.paused = true
+      video.setPaused(false)
+      run(2)
+      expect(audio.state.muted).toBe(false)
+      expect(audio.seeks).toEqual([])
+    })
+
+    it('[AC 6.11] reports a picture that stands still, until it runs', async () => {
+      const { companion, video, onWaitingChange, run, start } = create()
+      await start()
+      expect(onWaitingChange).not.toHaveBeenCalled()
+      companion.seek(100)
+      video.state.readyState = 2
+      run(0.6)
+      expect(onWaitingChange).not.toHaveBeenCalled()
+      run(0.4)
+      expect(onWaitingChange.mock.calls).toEqual([[true]])
+      video.state.readyState = 4
+      run(0.3)
+      expect(onWaitingChange.mock.calls).toEqual([[true], [false]])
     })
 
     it('ignores the waiting that belongs to a seek', async () => {

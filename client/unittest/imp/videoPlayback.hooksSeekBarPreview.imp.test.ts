@@ -60,8 +60,10 @@ describe('usePlaybackSeek seek bar preview/commit contract', () => {
   it('sets current time directly (without touching a video element) when committing a seek without one mounted', () => {
     const { result, setCurrentTime } = setup()
     const input = document.createElement('input')
-    input.dataset.pendingSeekTime = '77'
     result.current.rangeSeekElementRef.current = input
+    act(() => {
+      result.current.previewSeekBarTime(77)
+    })
 
     act(() => {
       result.current.commitSeekBarTime()
@@ -89,13 +91,11 @@ describe('usePlaybackSeek seek bar preview/commit contract', () => {
     act(() => {
       result.current.previewSeekBarTime(42)
     })
-    expect(input.dataset.pendingSeekTime).toBe('42')
     expect(result.current.pendingSeekTime).toBe(42)
 
     act(() => {
       result.current.clearPendingSeek()
     })
-    expect(input.dataset.pendingSeekTime).toBeUndefined()
     expect(result.current.pendingSeekTime).toBeNull()
   })
 
@@ -132,22 +132,14 @@ describe('usePlaybackSeek seek bar preview/commit contract', () => {
     expect(setCurrentTime).not.toHaveBeenCalled()
   })
 
-  it('reads the pending seek time from the range input dataset when committing without an explicit value', () => {
+  it('[AC 3.10d] seeks once for a drag whose end is reported by several events', () => {
     const video = makeVideo({ currentTime: 0 })
-    const { result } = setup({ videoRef: ref(video) })
-    const input = document.createElement('input')
-    input.dataset.pendingSeekTime = '33'
-    result.current.rangeSeekElementRef.current = input
-
-    act(() => {
-      result.current.commitSeekBarTime()
+    const seeks: number[] = []
+    Object.defineProperty(video, 'currentTime', {
+      configurable: true,
+      get: () => seeks.at(-1) ?? 0,
+      set: (time: number) => seeks.push(time),
     })
-
-    expect(video.currentTime).toBe(33)
-  })
-
-  it('falls back to the range input value when the dataset has no pending seek time', () => {
-    const video = makeVideo({ currentTime: 0 })
     const { result } = setup({ videoRef: ref(video) })
     const input = document.createElement('input')
     input.type = 'range'
@@ -155,24 +147,16 @@ describe('usePlaybackSeek seek bar preview/commit contract', () => {
     result.current.rangeSeekElementRef.current = input
 
     act(() => {
+      result.current.previewSeekBarTime(33)
+    })
+    act(() => {
+      result.current.commitSeekBarTime()
       result.current.commitSeekBarTime()
     })
-
-    expect(video.currentTime).toBe(21)
-  })
-
-  it('does nothing committing a seek bar time when neither the dataset nor the value parse as finite', () => {
-    const { result, setCurrentTime } = setup()
-    const input = document.createElement('input')
-    // A plain text input (not type="range") never sanitizes an assigned value, so the
-    // dataset-and-value fallback in commitSeekBarTime() really does see a NaN parse.
-    input.value = 'not-a-number'
-    result.current.rangeSeekElementRef.current = input
-
     act(() => {
       result.current.commitSeekBarTime()
     })
 
-    expect(setCurrentTime).not.toHaveBeenCalled()
+    expect(seeks).toEqual([33])
   })
 })

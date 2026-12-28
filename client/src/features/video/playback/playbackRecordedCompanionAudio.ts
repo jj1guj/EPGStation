@@ -26,6 +26,8 @@ export interface RecordedCompanionAudioInput {
   onPlayRejected: () => void
   /** The audio cannot be used for this media URL. */
   onUnavailable: () => void
+  /** The picture stands still although it should run, or runs again. */
+  onWaitingChange?: (isWaiting: boolean) => void
 }
 
 type Phase = 'idle' | 'start' | 'hold' | 'join' | 'collect' | 'playing' | 'away' | 'return'
@@ -39,6 +41,10 @@ const PREROLL_SECONDS = 0.4
 const RUNNING_SECONDS = 0.06
 /** A held position further off than this is aligned again instead of being resumed. */
 const RESUMABLE_SECONDS = { behind: 0.2, ahead: 1 }
+
+/** iOS does not always report a lack of data, so a picture that stands still counts as one. */
+const STALL_MS = { withoutData: 200, withData: 1000 }
+const SHOW_WAITING_MS = 700
 
 const CHAINED_SEEK_MS = 500
 const COLLECT_SEEKS_MS = 300
@@ -123,6 +129,9 @@ export class RecordedCompanionAudio {
   private watchedAt = 0
   private strikes = 0
   private resyncedAt = -Infinity
+  private videoTime = 0
+  private videoMovedAt = -Infinity
+  private isWaiting = false
   private resyncIntervalMs = FIRST_RESYNC_INTERVAL_MS
 
   constructor(input: RecordedCompanionAudioInput) {
@@ -162,6 +171,7 @@ export class RecordedCompanionAudio {
     }
     this.audio.pause()
     video.muted = this.isMutedByUser
+    this.setWaiting(false)
   }
 
   get playbackRate(): number {
@@ -493,12 +503,33 @@ export class RecordedCompanionAudio {
       return
     }
     if (this.phase === 'playing') {
-      this.setSilent(true)
-      this.check = null
-      this.phase = 'join'
-      this.watchFrames()
+      this.waitForVideo()
     } else if (this.phase === 'join' || this.phase === 'return') {
       this.watchFrames()
+    }
+  }
+
+  private waitForVideo(): void {
+    this.setSilent(true)
+    this.check = null
+    this.phase = 'join'
+    this.watchFrames()
+  }
+
+  private isVideoStalled(now: number): boolean {
+    const { video } = this.input
+    const limitMs =
+      video.readyState < HTMLMediaElement.HAVE_FUTURE_DATA
+        ? STALL_MS.withoutData
+        : STALL_MS.withData
+
+    return !video.paused && !video.ended && now - this.videoMovedAt >= limitMs
+  }
+
+  private setWaiting(isWaiting: boolean): void {
+    if (this.isWaiting !== isWaiting) {
+      this.isWaiting = isWaiting
+      this.input.onWaitingChange?.(isWaiting)
     }
   }
 
@@ -575,6 +606,19 @@ export class RecordedCompanionAudio {
   }
 
   private readonly tick = () => {
+    const { video } = this.input
+    const now = performance.now()
+    if (video.currentTime !== this.videoTime) {
+      this.videoTime = video.currentTime
+      this.videoMovedAt = now
+    }
+    this.advance(now)
+    const isExpected =
+      this.phase === 'idle' ? video.seeking : this.phase !== 'playing' && this.phase !== 'away'
+    this.setWaiting(isExpected && now - this.videoMovedAt >= SHOW_WAITING_MS)
+  }
+
+  private advance(now: number): void {
     const { audio } = this
     const { video } = this.input
     if (this.pendingAudioTime !== null && (this.phase === 'away' || audio.paused)) {
@@ -586,7 +630,6 @@ export class RecordedCompanionAudio {
     if (audio.paused) {
       return
     }
-    const now = performance.now()
     if (!this.isVideoShown()) {
       if (this.phase !== 'away') {
         this.leaveVideo()
@@ -663,11 +706,16 @@ export class RecordedCompanionAudio {
       return
     }
     this.phase = 'playing'
+    this.videoMovedAt = performance.now()
     this.playVideo()
     this.measureLater('videoStart')
   }
 
   private tickPlaying(now: number): void {
+    if (this.isVideoStalled(now)) {
+      this.waitForVideo()
+      return
+    }
     const { audio } = this
     const { video } = this.input
     const time = this.audioTime

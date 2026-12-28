@@ -55,9 +55,6 @@ export function usePlaybackSeek({
 
   const clearPendingSeek = useCallback(() => {
     pendingSeekTimeRef.current = null
-    if (rangeSeekElementRef.current !== null) {
-      delete rangeSeekElementRef.current.dataset.pendingSeekTime
-    }
     setPendingSeekTime(null)
   }, [])
 
@@ -175,30 +172,21 @@ export function usePlaybackSeek({
 
   const commitSeekBarTime = useCallback(
     (nextTime: number | null = pendingSeekTimeRef.current) => {
-      // One drag reports its end through several events (pointerup, touchend, blur). A live seek
-      // bar's value follows playback, so only the first one, with a pending value, may seek.
-      if (nextTime === null && liveWindow === null && rangeSeekElementRef.current !== null) {
-        const elementValue = Number(
-          rangeSeekElementRef.current.dataset.pendingSeekTime ?? rangeSeekElementRef.current.value,
-        )
-        nextTime = Number.isFinite(elementValue) ? elementValue : null
-      }
+      // One drag reports its end through several events (pointerup, touchend, blur). Only the first
+      // one finds a pending value; a second seek would throw away what the first has loaded.
       if (nextTime === null) {
         return
       }
       seekToPlaybackTime(seekBarOrigin + nextTime)
       clearPendingSeek()
     },
-    [clearPendingSeek, liveWindow, seekBarOrigin, seekToPlaybackTime],
+    [clearPendingSeek, seekBarOrigin, seekToPlaybackTime],
   )
 
   const previewSeekBarTime = useCallback(
     (nextTime: number) => {
       if (Number.isFinite(nextTime)) {
         pendingSeekTimeRef.current = nextTime
-        if (rangeSeekElementRef.current !== null) {
-          rangeSeekElementRef.current.dataset.pendingSeekTime = String(nextTime)
-        }
         setPendingSeekTime(nextTime)
         setCurrentTime(seekBarOrigin + nextTime)
         return

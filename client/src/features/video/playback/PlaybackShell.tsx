@@ -263,6 +263,7 @@ export function PlaybackPlayerContainer({
     audioRef,
     isAudioMounted,
     isActive: isCompanionActive,
+    isWaiting: isCompanionWaiting,
   } = usePlaybackCompanionAudio({
     kind,
     lifecycleMode,
@@ -360,14 +361,14 @@ export function PlaybackPlayerContainer({
             : undefined)}
         />
       ) : undefined}
-      {isPlayerLoading ? (
+      {isPlayerLoading || isCompanionWaiting ? (
         <div
           aria-label="読み込み中"
           className={styles.loadingIndicator}
           data-testid="playback-loading-indicator"
         />
       ) : undefined}
-      {isPlayerLoading ? (
+      {isPlayerLoading || isCompanionWaiting ? (
         <div
           aria-hidden="true"
           className={styles.legacyLoadingSpinner}

@@ -457,7 +457,7 @@ result だけを共有する。
 | `hold` | 鳴る | 最初の frame で停止 | 音声が追い付いたら `playing` |
 | `join` | 無音 | seek 先または data を待つ | frame が進んだら `playing` |
 | `collect` | 無音 | 続けて要求された seek をまとめる | まとめ終えたら `join` |
-| `playing` | 鳴る | 再生 | data 待ちで `join`、hidden で `away` |
+| `playing` | 鳴る | 再生 | data 待ち（`waiting`、または位置が進まない）で `join`、hidden で `away` |
 | `away` | 鳴る | 停止（hidden） | visible で `return` |
 | `return` | 鳴る | 音声の位置への seek を待つ | frame が進んだら `playing` |
 
