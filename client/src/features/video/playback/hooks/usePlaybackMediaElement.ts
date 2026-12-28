@@ -1,6 +1,6 @@
 import type { MutableRefObject } from 'react'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { CompanionAudio } from '../playbackCompanionAudio'
+import type { PlaybackCompanion } from './usePlaybackCompanionAudio'
 import type { HlsLifecycleState } from '../playbackLifecycle'
 import type { ResumeAfterRestart } from './usePlaybackSeek'
 
@@ -8,7 +8,7 @@ export interface PlaybackMediaElementInput {
   kind: string
   videoRef: MutableRefObject<HTMLVideoElement | null>
   /** Set while an audio element carries the sound; it is played and paused instead of the video. */
-  companionRef?: MutableRefObject<CompanionAudio | null>
+  companionRef?: MutableRefObject<PlaybackCompanion | null>
   isInProgressRecording: boolean
   hideControlsUntilCanPlay: boolean
   effectiveMediaUrl: string | undefined
@@ -93,22 +93,22 @@ export function usePlaybackMediaElement({
     [companionRef, videoRef],
   )
 
-  const readSoundElement = useCallback(
-    () => companionRef?.current?.audio ?? videoRef.current,
+  const readSoundTarget = useCallback(
+    () => companionRef?.current?.sound ?? videoRef.current,
     [companionRef, videoRef],
   )
 
   const toggleMute = useCallback(() => {
-    const element = readSoundElement()
+    const element = readSoundTarget()
     const nextMuted = !muted
     if (element !== null) {
       element.muted = nextMuted
     }
     setMuted(nextMuted)
-  }, [muted, readSoundElement])
+  }, [muted, readSoundTarget])
 
   const setVolumeFromInput = (nextVolume: number) => {
-    const element = readSoundElement()
+    const element = readSoundTarget()
     if (element !== null && Number.isFinite(nextVolume)) {
       element.volume = nextVolume
       element.muted = false
@@ -127,7 +127,7 @@ export function usePlaybackMediaElement({
   }
 
   const handleVolumeChange = () => {
-    const element = readSoundElement()
+    const element = readSoundTarget()
     if (element === null) {
       return
     }

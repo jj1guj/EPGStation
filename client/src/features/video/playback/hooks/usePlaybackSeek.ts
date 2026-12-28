@@ -1,7 +1,7 @@
 import type { Dispatch, MutableRefObject, SetStateAction } from 'react'
 import { useCallback, useRef, useState } from 'react'
 import { rebuildDirectStreamUrlForSeek } from '../playbackLifecycle'
-import type { CompanionAudio } from '../playbackCompanionAudio'
+import type { PlaybackCompanion } from './usePlaybackCompanionAudio'
 import { clampPlaybackSeek } from '../playbackControls'
 import { clampToLiveWindow, type LiveSeekWindow } from '../playbackLiveWindow'
 import { readSeekSeconds } from '../lib/playbackShellSupport'
@@ -15,7 +15,7 @@ export interface PlaybackSeekInput {
   kind: string
   videoRef: MutableRefObject<HTMLVideoElement | null>
   /** Set while an audio element carries the sound; positions are read from and set through it. */
-  companionRef?: MutableRefObject<CompanionAudio | null>
+  companionRef?: MutableRefObject<PlaybackCompanion | null>
   isPausedRef: MutableRefObject<boolean>
   resumeAfterRestartRef: MutableRefObject<ResumeAfterRestart | null>
   currentTime: number

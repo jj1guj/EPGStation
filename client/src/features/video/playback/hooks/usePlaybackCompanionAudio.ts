@@ -1,12 +1,12 @@
 import type { MutableRefObject } from 'react'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import {
-  CompanionAudio,
-  type CompanionTimeline,
-  type HlsTimelineSource,
-} from '../playbackCompanionAudio'
+import { CompanionAudio, type HlsTimelineSource } from '../playbackCompanionAudio'
 import type { PlaybackLifecycleMode } from '../playbackLifecycle'
+import { INITIAL_COMPANION_LEADS, RecordedCompanionAudio } from '../playbackRecordedCompanionAudio'
 import { detectIPadPlatform, detectIPhonePlatform } from '../platformDetection'
+
+/** Carries the sound in an audio element, for HLS or for a recording that is played directly. */
+export type PlaybackCompanion = CompanionAudio | RecordedCompanionAudio
 
 export interface PlaybackCompanionAudioInput {
   kind: string
@@ -15,16 +15,16 @@ export interface PlaybackCompanionAudioInput {
   usesHlsJsMediaSource: boolean
   videoRef: MutableRefObject<HTMLVideoElement | null>
   hlsPlayerRef: MutableRefObject<HlsTimelineSource | null>
-  companionRef: MutableRefObject<CompanionAudio | null>
+  companionRef: MutableRefObject<PlaybackCompanion | null>
   onPlayRejected: () => void
 }
 
-function resolveTimeline(kind: string, lifecycleMode: PlaybackLifecycleMode): CompanionTimeline {
-  if (lifecycleMode === 'direct-video') {
-    return 'same'
-  }
+/** What was learned about this device. */
+const learnedLeads = { ...INITIAL_COMPANION_LEADS }
 
-  return kind === 'live' ? 'program-date-time' : 'same-after-start'
+/** The sound alone, so that the picture is not loaded twice (null for other media). */
+function resolveAudioOnlyUrl(mediaUrl: string): string | null {
+  return /\/videos\/\d+$/.test(mediaUrl) ? `${mediaUrl}/audio` : null
 }
 
 /** Background playback on iPhone and iPad (requirements.md 6). */
@@ -51,6 +51,8 @@ export function usePlaybackCompanionAudio({
     effectiveMediaUrl !== unavailableUrl &&
     (lifecycleMode === 'direct-video' || kind !== 'live' || usesHlsJsMediaSource)
   const onPlayRejectedRef = useRef(onPlayRejected)
+  /** The video goes on alone once it has its sound back. */
+  const shouldResumeVideoRef = useRef(false)
 
   useEffect(() => {
     onPlayRejectedRef.current = onPlayRejected
@@ -61,24 +63,60 @@ export function usePlaybackCompanionAudio({
     const audio = audioRef.current
     const video = videoRef.current
     if (!isActive || audio === null || video === null) {
+      if (shouldResumeVideoRef.current) {
+        shouldResumeVideoRef.current = false
+        void video?.play().catch(() => {
+          onPlayRejectedRef.current()
+        })
+      }
       return
     }
 
-    const companion = new CompanionAudio({
+    const common = {
       video,
       audio,
-      timeline: resolveTimeline(kind, lifecycleMode),
-      getHls: () => hlsPlayerRef.current,
       onPlayRejected: () => {
         onPlayRejectedRef.current()
       },
-      onUnavailable: () => {
-        console.warn('background audio is unavailable', audio.error)
-        setUnavailableUrl(effectiveMediaUrl)
-      },
-    })
+    }
+    const giveUp = () => {
+      console.warn('background audio is unavailable', audio.error)
+      setUnavailableUrl(effectiveMediaUrl)
+    }
+    let audioUrl = effectiveMediaUrl
+    let companion: PlaybackCompanion
+    if (lifecycleMode === 'direct-video') {
+      const audioOnlyUrl = resolveAudioOnlyUrl(effectiveMediaUrl)
+      audioUrl = audioOnlyUrl ?? effectiveMediaUrl
+      let isAudioOnly = audioOnlyUrl !== null
+      const recorded = new RecordedCompanionAudio({
+        ...common,
+        leads: learnedLeads,
+        onUnavailable: () => {
+          const wasPlaying = !audio.paused || !video.paused
+          if (isAudioOnly) {
+            isAudioOnly = false
+            audio.src = effectiveMediaUrl
+            if (wasPlaying) {
+              recorded.restart()
+            }
+            return
+          }
+          shouldResumeVideoRef.current = wasPlaying
+          giveUp()
+        },
+      })
+      companion = recorded
+    } else {
+      companion = new CompanionAudio({
+        ...common,
+        timeline: kind === 'live' ? 'program-date-time' : 'same-after-start',
+        getHls: () => hlsPlayerRef.current,
+        onUnavailable: giveUp,
+      })
+    }
     companionRef.current = companion
-    audio.src = effectiveMediaUrl
+    audio.src = audioUrl
 
     return () => {
       companionRef.current = null

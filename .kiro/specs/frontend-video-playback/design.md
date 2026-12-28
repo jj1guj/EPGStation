@@ -139,8 +139,8 @@ client/src/
 - `playbackSettings.ts` — `VideoPlayerSetting` の読み書きと subtitle renderer 契約。
 - `playbackSubtitle.ts` / `playbackStreamMetadata.ts` — 字幕 adapter と HLS / mpegts metadata bridge。
 - `playbackLiveWindow.ts` / `hooks/useLiveSeekWindow.ts` — live HLS の巻き戻し範囲（10a）。前者は hls.js の playlist 情報または `video.seekable` から範囲を求め、段階的に進む範囲を滑らかにする（`createLiveWindowStabilizer`）pure helper、後者は再生中の player から 1 秒ごとと `timeupdate` ごとに範囲を読み直す hook。hls.js は live の `video.seekable` の始点を playlist に合わせて動かさないため、hls.js で再生しているときは hls.js の `latestLevelDetails` と `liveSyncPosition` を使う。
-- `playbackCompanionAudio.ts` / `hooks/usePlaybackCompanionAudio.ts` — iPhone・iPad で音声を鳴らす `<audio>` と、それに追従する mute した `<video>` の同期（要求 6）。前者は同期の規則を持つ `CompanionAudio`、後者は対象の判定、media URL ごとの装着と解除。
-- `playbackDriftCorrector.ts` — 音声要素に対する `<video>` のずれを、映像が止まる回数を最小にして直す規則（要求 6 の 4）。`CompanionAudio` が 250ms ごとにずれを渡す。
+- `playbackCompanionAudio.ts` / `playbackRecordedCompanionAudio.ts` / `hooks/usePlaybackCompanionAudio.ts` — iPhone・iPad で音声を鳴らす `<audio>` と、mute した `<video>` の同期（要求 6）。`CompanionAudio` は HLS の、`RecordedCompanionAudio` は recorded direct の同期の規則を持つ。hook は対象の判定、class と音声の URL の選択、media URL ごとの装着と解除を行う。
+- `playbackDriftCorrector.ts` — HLS で、音声要素に対する `<video>` のずれを、映像が止まる回数を最小にして直す規則（要求 6 の 4）。`CompanionAudio` が 250ms ごとにずれを渡す。
 - `hooks/usePlaybackMediaSession.ts` — 音声要素で再生している間の Media Session（要求 6 の 8）。
 - `playbackHlsRecovery.ts` — hls.js の再生が止まったまま戻らない状態の検出と復帰（10c）。hls.js 自身は、data が途切れずに続いている場合の停止と fatal error からは復帰せず、壊れた fragment は読み直し続ける。
 - `platformDetection.ts` — mobile platform 判定（`detectMobilePlatform`）、iPhone 判定（`detectIPhonePlatform`）、iPad 判定（`detectIPadPlatform`）。
@@ -446,7 +446,22 @@ result だけを共有する。
 ### バックグラウンド再生
 
 - iOS の WebKit は background とロックの際に、`<video>`（mute を含む）の media session を中断する。`<audio>` は source が映像を含む mp4 / HLS でも音声の media session として扱い、中断しない。このため音声を最初から `<audio>` で鳴らす。hidden になってから切り替える方式は、user gesture の無い `play()` が拒否されるため使わない。
-- 音声要素が再生の主で、`<video>` が追従する。`CompanionAudio` は `play` / `pause` / `seek` / `setPlaybackRate` と `<video>` の時刻に換算した `currentTime` を持ち、`usePlaybackMediaElement` と `usePlaybackSeek` は装着中ならこれを、そうでなければ `<video>` を操作する。hls.js や autoplay が `<video>` を直接再生した場合は、`<video>` の `play` event で音声要素も再生する。
+- 両 class は `play` / `pause` / `seek` / `setPlaybackRate`、`<video>` の時刻に換算した `currentTime`、user の mute と volume を受け取る `sound` を持ち、`usePlaybackMediaElement` と `usePlaybackSeek` は装着中ならこれを、そうでなければ `<video>` を操作する。hls.js や autoplay が `<video>` を直接再生した場合は、`<video>` の `play` event で音声要素も再生する。`CompanionAudio` では音声要素が再生の主で、`<video>` が追従する。
+- `RecordedCompanionAudio` の状態は次のとおり。`requestVideoFrameCallback` で表示した frame の時刻を、無い browser では `currentTime` を使って、映像が動き始めたことを判定する。
+
+| 状態 | 音声 | `<video>` | 次の状態 |
+| --- | --- | --- | --- |
+| `idle` | 停止 | 停止 | 再生で `start` または `hold` |
+| `start` | 無音 | 最初の frame を待つ | frame が出たら `hold` |
+| `hold` | 鳴る | 最初の frame で停止 | 音声が追い付いたら `playing` |
+| `join` | 無音 | seek 先または data を待つ | frame が進んだら `playing` |
+| `collect` | 無音 | 続けて要求された seek をまとめる | まとめ終えたら `join` |
+| `playing` | 鳴る | 再生 | data 待ちで `join`、hidden で `away` |
+| `away` | 鳴る | 停止（hidden） | visible で `return` |
+| `return` | 鳴る | 音声の位置への seek を待つ | frame が進んだら `playing` |
+
+- 無音は音声要素の `muted` で作る。iOS は `volume` を変えられず、`muted` の音声要素は background でも停止しない。`play()` は user が mute していない限り `muted` を外した状態で呼び、直後に無音にする。無音のまま再生を始めると、再生の許可が無いことを検出できない。無音にするのは音声要素が一度再生できる状態（`HAVE_FUTURE_DATA`）になってからとする。映像を持たない音声を準備中に無音にして、iOS の準備を妨げることを避けるためである。
+- 映像の準備ができてから 5 秒たっても音声要素が再生できる状態にならない場合は、音声の URL の error と同じに扱う。音声だけの URL をやめて media URL に替えた後の期限は 8 秒とする。
 - `<audio>` は対象の再生方式の間 mount したままにし、media URL の変更では `src` だけを差し替える。user gesture で得た再生の許可は要素ごとに付くため、要素を作り直すと seek restart 後に再生できない。
 - 音声要素の HLS は browser の native HLS で再生する。live の時刻の対応は、hls.js の fragment の `programDateTime` と `start`、音声要素の `getStartDate()` から求める。server の live HLS の `-hls_flags` には `program_date_time` を付ける。
 

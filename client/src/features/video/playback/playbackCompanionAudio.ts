@@ -76,6 +76,8 @@ function isInPictureInPicture(video: HTMLVideoElement): boolean {
  */
 export class CompanionAudio {
   readonly audio: HTMLAudioElement
+  /** Takes the user's mute and volume. */
+  readonly sound: Pick<HTMLMediaElement, 'muted' | 'volume'>
   private readonly input: CompanionAudioInput
   private readonly timerId: ReturnType<typeof setInterval>
   private readonly abortController = new AbortController()
@@ -94,6 +96,7 @@ export class CompanionAudio {
     const { video, audio, timeline } = input
     this.input = input
     this.audio = audio
+    this.sound = audio
     this.needsStartAlignment = timeline === 'same-after-start'
     this.rate = video.playbackRate
     this.commandedRate = this.rate

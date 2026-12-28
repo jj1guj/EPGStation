@@ -6,7 +6,7 @@ import {
   resolveVolumeControlIcon,
   resolveVolumeControlLabel,
 } from './playbackControls'
-import type { CompanionAudio } from './playbackCompanionAudio'
+import type { PlaybackCompanion } from './hooks/usePlaybackCompanionAudio'
 import { resolveLiveDelay } from './playbackLiveWindow'
 import { resolveSubtitleRendererContract } from './playbackSettings'
 import type { PlaybackSubtitleAdapter } from './playbackSubtitle'
@@ -93,7 +93,7 @@ export function PlaybackPlayerContainer({
 }: PlaybackPlayerContainerProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null)
   const playerRef = useRef<HTMLElement | null>(null)
-  const companionRef = useRef<CompanionAudio | null>(null)
+  const companionRef = useRef<PlaybackCompanion | null>(null)
   const subtitleAdapterRef = useRef<PlaybackSubtitleAdapter | null>(null)
   const [hasMountedVideoElement, setHasMountedVideoElement] = useState<boolean | null>(null)
   const assignVideoRef = useCallback((node: HTMLVideoElement | null) => {

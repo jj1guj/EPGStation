@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { PlaybackPlayerContainer } from '@/features/video/playback/PlaybackShell'
-import { stubMediaPlayback } from './support/videoPlaybackSpecSupport'
+import { mockHlsFetch, stubMediaPlayback } from './support/videoPlaybackSpecSupport'
 
 const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) AppleWebKit/605.1.15'
 
@@ -35,6 +35,7 @@ describe('background playback on iPhone and iPad', () => {
   })
 
   afterEach(() => {
+    vi.useRealTimers()
     vi.restoreAllMocks()
     localStorage.clear()
   })
@@ -42,7 +43,7 @@ describe('background playback on iPhone and iPad', () => {
   it('[AC 6.1] carries the sound of a recording in an audio element', () => {
     const { container } = renderRecorded()
     const { audio, video } = elements(container)
-    expect(audio).toHaveAttribute('src', './api/videos/1')
+    expect(audio).toHaveAttribute('src', './api/videos/1/audio')
     expect(video).toHaveAttribute('src', './api/videos/1')
     expect(video.muted).toBe(true)
     expect(audio.muted).toBe(false)
@@ -101,10 +102,38 @@ describe('background playback on iPhone and iPad', () => {
     expect(play.mock.contexts).toContain(audio)
   })
 
+  it('[AC 6.1] uses the recording itself when its audio cannot be loaded alone', () => {
+    const { container } = renderRecorded()
+    const { audio, video } = elements(container)
+    act(() => {
+      audio.dispatchEvent(new Event('error'))
+    })
+    expect(audio).toHaveAttribute('src', './api/videos/1')
+    expect(video.muted).toBe(true)
+  })
+
+  it('[AC 6.1] plays an HLS stream with its own media URL', async () => {
+    vi.useFakeTimers()
+    mockHlsFetch({ streamId: 12 })
+    const { container } = render(
+      <PlaybackPlayerContainer
+        kind="recorded-streaming"
+        sourceKind="hls-stream"
+        streamingType="hls"
+        streamStartUrl="./api/streams/recorded/1/hls?mode=0&ss=0"
+        readinessUrl="./api/streams?isHalfWidth=true"
+      />,
+    )
+    await act(() => vi.advanceTimersByTimeAsync(1000))
+    const { audio } = elements(container)
+    expect(audio).toHaveAttribute('src', './streamfiles/stream12.m3u8')
+  })
+
   it('[AC 6.6] returns to the video alone when the audio fails', () => {
     const { container } = renderRecorded()
     const { audio, video } = elements(container)
     act(() => {
+      audio.dispatchEvent(new Event('error'))
       audio.dispatchEvent(new Event('error'))
     })
     expect(video.muted).toBe(false)
@@ -112,6 +141,18 @@ describe('background playback on iPhone and iPad', () => {
     fireEvent.loadedData(video)
     fireEvent.play(video)
     expect(screen.getAllByRole('button', { name: '一時停止' }).length).toBeGreaterThan(0)
+  })
+
+  it('[AC 6.6] lets the video go on alone when it was playing', () => {
+    const { container } = renderRecorded()
+    const { audio, video } = elements(container)
+    Object.defineProperty(audio, 'paused', { configurable: true, value: false })
+    play.mockClear()
+    act(() => {
+      audio.dispatchEvent(new Event('error'))
+      audio.dispatchEvent(new Event('error'))
+    })
+    expect(play.mock.contexts.at(-1)).toBe(video)
   })
 
   it('keeps the same audio element when the media URL changes', () => {
@@ -125,6 +166,6 @@ describe('background playback on iPhone and iPad', () => {
       />,
     )
     expect(elements(container).audio).toBe(audio)
-    expect(audio).toHaveAttribute('src', './api/videos/2')
+    expect(audio).toHaveAttribute('src', './api/videos/2/audio')
   })
 })
