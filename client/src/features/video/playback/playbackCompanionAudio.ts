@@ -5,23 +5,13 @@ import { DriftCorrector } from './playbackDriftCorrector'
  * - `same`: both start at 0 of the same file.
  * - `same-after-start`: same origin, but the browser may join the playlist at its newest part, so
  *   the audio is moved to the video's position before it first plays (recorded HLS).
- * - `program-date-time`: each player's time starts at the first playlist it loaded, so they are
- *   matched through EXT-X-PROGRAM-DATE-TIME (live HLS).
  */
-export type CompanionTimeline = 'same' | 'same-after-start' | 'program-date-time'
-
-/** The members of an hls.js player the time mapping is read from. */
-export interface HlsTimelineSource {
-  readonly latestLevelDetails: {
-    fragments: readonly { start: number; duration: number; programDateTime: number | null }[]
-  } | null
-}
+export type CompanionTimeline = 'same' | 'same-after-start'
 
 export interface CompanionAudioInput {
   video: HTMLVideoElement
   audio: HTMLAudioElement
   timeline: CompanionTimeline
-  getHls: () => HlsTimelineSource | null
   /** The browser refused to play sound without a user gesture; both elements are paused. */
   onPlayRejected: () => void
   /** The audio cannot be used for this media URL; the video has to carry the sound itself. */
@@ -32,36 +22,6 @@ const TICK_MS = 250
 /** How long after returning to the foreground iOS may resume the interrupted video by itself. */
 const FOREGROUND_GRACE_MS = 1000
 
-/**
- * The wall clock time (ms) of media time 0 in an hls.js player, null while no playlist is loaded,
- * or 'unsupported' when the playlist carries no dates.
- */
-export function resolveHlsJsStartDate(
-  hls: HlsTimelineSource | null,
-  mediaTime: number,
-): number | 'unsupported' | null {
-  const fragments = hls?.latestLevelDetails?.fragments
-  if (fragments === undefined || fragments.length === 0) {
-    return null
-  }
-  const dated = fragments.filter((fragment) => fragment.programDateTime !== null)
-  const fragment =
-    dated.find(({ start, duration }) => mediaTime >= start && mediaTime < start + duration) ??
-    dated.at(-1)
-
-  return fragment === undefined
-    ? 'unsupported'
-    : (fragment.programDateTime as number) - fragment.start * 1000
-}
-
-function readStartDate(audio: HTMLAudioElement): number | null {
-  // WebKit only; absent from the DOM typings.
-  const date = (audio as HTMLAudioElement & { getStartDate?: () => Date }).getStartDate?.()
-  const time = date?.getTime() ?? NaN
-
-  return Number.isFinite(time) ? time : null
-}
-
 function isInPictureInPicture(video: HTMLVideoElement): boolean {
   return (
     (video as HTMLVideoElement & { webkitPresentationMode?: string }).webkitPresentationMode ===
@@ -70,7 +30,8 @@ function isInPictureInPicture(video: HTMLVideoElement): boolean {
 }
 
 /**
- * Plays the sound of a video in an `<audio>` element, with the muted `<video>` following it. iOS
+ * Plays the sound of a recorded HLS stream in an `<audio>` element, with the muted `<video>`
+ * following it. iOS
  * suspends every `<video>` in the background, muted or not, but lets an `<audio>` element play on.
  * All times taken and returned are in the video's media time.
  */
@@ -151,11 +112,8 @@ export class CompanionAudio {
     if (this.pendingSeekTime !== null) {
       return this.pendingSeekTime
     }
-    const offset = this.resolveOffset()
 
-    return offset === null || this.needsStartAlignment
-      ? this.input.video.currentTime
-      : this.audio.currentTime - offset
+    return this.needsStartAlignment ? this.input.video.currentTime : this.audio.currentTime
   }
 
   play(): Promise<void> {
@@ -201,19 +159,6 @@ export class CompanionAudio {
     this.setVideoRate(rate)
   }
 
-  /** Seconds to add to a video time to get the audio time, or null while it is unknown. */
-  private resolveOffset(): number | null {
-    if (this.input.timeline !== 'program-date-time') {
-      return 0
-    }
-    const videoStart = resolveHlsJsStartDate(this.input.getHls(), this.input.video.currentTime)
-    const audioStart = readStartDate(this.audio)
-
-    return typeof videoStart === 'number' && audioStart !== null
-      ? (videoStart - audioStart) / 1000
-      : null
-  }
-
   private readonly applyPendingPosition = () => {
     const { video } = this.input
     if (this.audio.readyState < HTMLMediaElement.HAVE_METADATA) {
@@ -230,11 +175,8 @@ export class CompanionAudio {
     if (this.pendingSeekTime === null) {
       return
     }
-    const offset = this.resolveOffset()
-    if (offset !== null) {
-      this.audio.currentTime = Math.max(0, this.pendingSeekTime + offset)
-      this.pendingSeekTime = null
-    }
+    this.audio.currentTime = Math.max(0, this.pendingSeekTime)
+    this.pendingSeekTime = null
   }
 
   private isVideoShown(): boolean {
@@ -310,14 +252,7 @@ export class CompanionAudio {
 
   private readonly tick = () => {
     const { audio } = this
-    const { video, timeline } = this.input
-    if (
-      timeline === 'program-date-time' &&
-      resolveHlsJsStartDate(this.input.getHls(), video.currentTime) === 'unsupported'
-    ) {
-      this.input.onUnavailable()
-      return
-    }
+    const { video } = this.input
     this.applyPendingPosition()
     if (audio.paused || !this.isVideoShown()) {
       return
@@ -330,8 +265,7 @@ export class CompanionAudio {
     if (video.paused && !video.ended && !this.corrector.isHolding) {
       this.playVideo()
     }
-    const isPositionKnown =
-      !this.needsStartAlignment && this.pendingSeekTime === null && this.resolveOffset() !== null
+    const isPositionKnown = !this.needsStartAlignment && this.pendingSeekTime === null
     if (isPositionKnown && !audio.seeking && !video.seeking && !video.ended) {
       this.corrector.update((this.currentTime - video.currentTime) / this.rate)
     }

@@ -18,13 +18,18 @@ export const INITIAL_COMPANION_LEADS: CompanionLeads = {
   videoStart: 0,
 }
 
-const LEADS_KEY = 'CompanionAudioLeads'
+/** A seek takes a different time in a recording and in a live stream. */
+const LEADS_KEYS = { recorded: 'CompanionAudioLeads', live: 'LiveCompanionAudioLeads' }
+export type CompanionLeadsKind = keyof typeof LEADS_KEYS
 
 /** What was learned about this device, also by earlier runs of the app. */
-export function readCompanionLeads(): CompanionLeads {
+export function readCompanionLeads(kind: CompanionLeadsKind): CompanionLeads {
   const leads = { ...INITIAL_COMPANION_LEADS }
   try {
-    const saved = JSON.parse(localStorage.getItem(LEADS_KEY) ?? '{}') as Record<string, unknown>
+    const saved = JSON.parse(localStorage.getItem(LEADS_KEYS[kind]) ?? '{}') as Record<
+      string,
+      unknown
+    >
     for (const key of Object.keys(leads) as (keyof CompanionLeads)[]) {
       const value = saved[key]
       if (typeof value === 'number' && value >= -PREROLL_SECONDS && value <= MAX_LEAD_SECONDS) {
@@ -37,9 +42,9 @@ export function readCompanionLeads(): CompanionLeads {
   return leads
 }
 
-export function saveCompanionLeads(leads: CompanionLeads): void {
+export function saveCompanionLeads(kind: CompanionLeadsKind, leads: CompanionLeads): void {
   try {
-    localStorage.setItem(LEADS_KEY, JSON.stringify(leads))
+    localStorage.setItem(LEADS_KEYS[kind], JSON.stringify(leads))
   } catch {
     // Learned again by the next run.
   }
@@ -49,6 +54,8 @@ export interface RecordedCompanionAudioInput {
   video: HTMLVideoElement
   audio: HTMLAudioElement
   leads: CompanionLeads
+  /** Seconds from a video time to the audio time, for live HLS (see resolveLiveAudioOffset). */
+  getAudioOffset?: () => number | 'unsupported' | null
   /** The browser refused to play sound without a user gesture; both elements are paused. */
   onPlayRejected: () => void
   /** The audio cannot be used for this media URL. */
@@ -82,7 +89,7 @@ const COLLECT_SEEKS_MS = 300
 const MAX_SEEK_WAIT_MS = 6000
 
 /** iOS moves the time it reports by 0.1 to 0.2 seconds for a while after an audio seek. */
-const SETTLE_MS = { audio: 2500, video: 400 }
+const SETTLE_MS = { audio: 2500, video: 400, quality: 1000 }
 const DRIFT_SAMPLES = 7
 const TOLERATED_SECONDS = { audioSeek: 0.15, videoSeek: 0.15, videoStart: 0.25 }
 /** A larger drift comes from missing data, not from the time a seek takes. */
@@ -127,8 +134,8 @@ interface DriftCheck {
  * Plays the sound of a video in an `<audio>` element, with the `<video>` muted. iOS suspends every
  * `<video>` in the background, muted or not, but lets an `<audio>` element play on. It also stops an
  * element for a moment on every change of its speed, so the two are aligned by seeks alone, and only
- * the audio is moved while the picture is being watched. Both play the same recording and share its
- * times. The states are described in design.md, バックグラウンド再生.
+ * the audio is moved while the picture is being watched. Used for a recording that is played
+ * directly and for live HLS. All times taken and returned are in the video's media time. The states are described in design.md, バックグラウンド再生.
  */
 export class RecordedCompanionAudio {
   readonly audio: HTMLAudioElement
@@ -193,6 +200,7 @@ export class RecordedCompanionAudio {
     video.addEventListener('pause', this.handleVideoPause, { signal })
     video.addEventListener('waiting', this.handleVideoWaiting, { signal })
     video.addEventListener('ratechange', this.handleVideoRateChange, { signal })
+    video.addEventListener('resize', this.handleVideoResize, { signal })
     audio.addEventListener('play', this.handleAudioPlay, { signal })
     audio.addEventListener('pause', this.handleAudioPause, { signal })
     audio.addEventListener('error', input.onUnavailable, { signal })
@@ -341,18 +349,30 @@ export class RecordedCompanionAudio {
     }
   }
 
-  /** The audio position, or null while the audio has not loaded its length. */
+  /** Null while it is unknown. */
+  private get audioOffset(): number | null {
+    const offset = this.input.getAudioOffset === undefined ? 0 : this.input.getAudioOffset()
+
+    return offset === 'unsupported' ? null : offset
+  }
+
+  /** The audio position in the video's time, or null while it is unknown. */
   private get audioTime(): number | null {
-    return this.audio.readyState < HTMLMediaElement.HAVE_METADATA ? null : this.audio.currentTime
+    const offset = this.audioOffset
+
+    return this.audio.readyState < HTMLMediaElement.HAVE_METADATA || offset === null
+      ? null
+      : this.audio.currentTime - offset
   }
 
   /** Returns false when the audio cannot be moved yet. */
   private moveAudio(time: number): boolean {
-    if (this.audioTime === null) {
+    const offset = this.audioOffset
+    if (this.audioTime === null || offset === null) {
       return false
     }
     this.pendingAudioTime = null
-    this.audio.currentTime = Math.max(0, time)
+    this.audio.currentTime = Math.max(0, time + offset)
     return true
   }
 
@@ -515,7 +535,7 @@ export class RecordedCompanionAudio {
   private joinVideo(): void {
     const { video, leads } = this.input
     const time = video.currentTime + leads.audioSeek * this.rate
-    const isTypical = isLoaded(this.audio, time)
+    const isTypical = isLoaded(this.audio, time + (this.audioOffset ?? 0))
     if (!this.moveAudio(time)) {
       return
     }
@@ -564,6 +584,18 @@ export class RecordedCompanionAudio {
       this.waitForVideo()
     } else if (this.phase === 'join' || this.phase === 'return') {
       this.watchFrames()
+    }
+  }
+
+  /** HLS has changed the quality, which may stop the picture for a moment. */
+  private readonly handleVideoResize = () => {
+    if (this.phase === 'playing') {
+      const settledAt = this.check?.startsAt ?? 0
+      this.corrections = 0
+      this.measureLater('audioSeek', false)
+      if (this.check !== null) {
+        this.check.startsAt = Math.max(settledAt, performance.now() + SETTLE_MS.quality)
+      }
     }
   }
 
@@ -679,7 +711,11 @@ export class RecordedCompanionAudio {
 
   private advance(now: number): void {
     const { audio } = this
-    const { video } = this.input
+    const { video, getAudioOffset } = this.input
+    if (getAudioOffset?.() === 'unsupported') {
+      this.input.onUnavailable()
+      return
+    }
     if (this.pendingAudioTime !== null && (this.phase === 'away' || audio.paused)) {
       this.moveAudio(this.pendingAudioTime)
     }

@@ -1,7 +1,8 @@
 import type { MutableRefObject } from 'react'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { CompanionAudio, type HlsTimelineSource } from '../playbackCompanionAudio'
+import { CompanionAudio } from '../playbackCompanionAudio'
 import type { PlaybackLifecycleMode } from '../playbackLifecycle'
+import { resolveLiveAudioOffset, type HlsTimelineSource } from '../playbackLiveTimeline'
 import {
   readCompanionLeads,
   RecordedCompanionAudio,
@@ -9,7 +10,7 @@ import {
 } from '../playbackRecordedCompanionAudio'
 import { detectIPadPlatform, detectIPhonePlatform } from '../platformDetection'
 
-/** Carries the sound in an audio element, for HLS or for a recording that is played directly. */
+/** Carries the sound in an audio element. */
 export type PlaybackCompanion = CompanionAudio | RecordedCompanionAudio
 
 export interface PlaybackCompanionAudioInput {
@@ -24,7 +25,7 @@ export interface PlaybackCompanionAudioInput {
   onPlayRejected: () => void
 }
 
-const learnedLeads = readCompanionLeads()
+const learnedLeads = { recorded: readCompanionLeads('recorded'), live: readCompanionLeads('live') }
 
 /** The sound alone, so that the picture is not loaded twice (null for other media). */
 function resolveAudioOnlyUrl(mediaUrl: string): string | null {
@@ -91,16 +92,24 @@ export function usePlaybackCompanionAudio({
     }
     let audioUrl = audioPlaylistUrl ?? effectiveMediaUrl
     let companion: PlaybackCompanion
-    if (lifecycleMode === 'direct-video') {
-      const audioOnlyUrl = resolveAudioOnlyUrl(effectiveMediaUrl)
+    if (lifecycleMode === 'direct-video' || kind === 'live') {
+      const audioOnlyUrl =
+        lifecycleMode === 'direct-video'
+          ? resolveAudioOnlyUrl(effectiveMediaUrl)
+          : (audioPlaylistUrl ?? null)
       audioUrl = audioOnlyUrl ?? effectiveMediaUrl
       let isAudioOnly = audioOnlyUrl !== null
+      const leadsKind = lifecycleMode === 'direct-video' ? 'recorded' : 'live'
       const recorded = new RecordedCompanionAudio({
         ...common,
-        leads: learnedLeads,
+        leads: learnedLeads[leadsKind],
+        ...(leadsKind === 'live' && {
+          getAudioOffset: () =>
+            resolveLiveAudioOffset(hlsPlayerRef.current, video.currentTime, audio),
+        }),
         onWaitingChange: setIsWaiting,
         onLeadsLearned: () => {
-          saveCompanionLeads(learnedLeads)
+          saveCompanionLeads(leadsKind, learnedLeads[leadsKind])
         },
         onUnavailable: () => {
           const wasPlaying = !audio.paused || !video.paused
@@ -120,8 +129,7 @@ export function usePlaybackCompanionAudio({
     } else {
       companion = new CompanionAudio({
         ...common,
-        timeline: kind === 'live' ? 'program-date-time' : 'same-after-start',
-        getHls: () => hlsPlayerRef.current,
+        timeline: 'same-after-start',
         onUnavailable: giveUp,
       })
     }

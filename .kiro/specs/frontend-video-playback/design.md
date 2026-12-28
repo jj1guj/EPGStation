@@ -139,8 +139,9 @@ client/src/
 - `playbackSettings.ts` — `VideoPlayerSetting` の読み書きと subtitle renderer 契約。
 - `playbackSubtitle.ts` / `playbackStreamMetadata.ts` — 字幕 adapter と HLS / mpegts metadata bridge。
 - `playbackLiveWindow.ts` / `hooks/useLiveSeekWindow.ts` — live HLS の巻き戻し範囲（10a）。前者は hls.js の playlist 情報または `video.seekable` から範囲を求め、段階的に進む範囲を滑らかにする（`createLiveWindowStabilizer`）pure helper、後者は再生中の player から 1 秒ごとと `timeupdate` ごとに範囲を読み直す hook。hls.js は live の `video.seekable` の始点を playlist に合わせて動かさないため、hls.js で再生しているときは hls.js の `latestLevelDetails` と `liveSyncPosition` を使う。
-- `playbackCompanionAudio.ts` / `playbackRecordedCompanionAudio.ts` / `hooks/usePlaybackCompanionAudio.ts` — iPhone・iPad で音声を鳴らす `<audio>` と、mute した `<video>` の同期（要求 6）。`CompanionAudio` は HLS の、`RecordedCompanionAudio` は recorded direct の同期の規則を持つ。hook は対象の判定、class と音声の URL の選択、media URL ごとの装着と解除を行う。
-- `playbackDriftCorrector.ts` — HLS で、音声要素に対する `<video>` のずれを、映像が止まる回数を最小にして直す規則（要求 6 の 4）。`CompanionAudio` が 250ms ごとにずれを渡す。
+- `playbackCompanionAudio.ts` / `playbackRecordedCompanionAudio.ts` / `hooks/usePlaybackCompanionAudio.ts` — iPhone・iPad で音声を鳴らす `<audio>` と、mute した `<video>` の同期（要求 6）。`CompanionAudio` は recorded HLS の、`RecordedCompanionAudio` は recorded direct と live HLS の同期の規則を持つ。hook は対象の判定、class と音声の URL の選択、media URL ごとの装着と解除を行う。
+- `playbackLiveTimeline.ts` — live HLS の `<video>` と音声要素の時刻の対応（要求 6 の 5）。`RecordedCompanionAudio` に `getAudioOffset` として渡す。
+- `playbackDriftCorrector.ts` — recorded HLS で、音声要素に対する `<video>` のずれを、映像が止まる回数を最小にして直す規則（要求 6 の 4）。`CompanionAudio` が 250ms ごとにずれを渡す。
 - `hooks/usePlaybackWakeLock.ts` — 音声要素で再生している間の画面の点灯維持（要求 6 の 12）。
 - `hooks/usePlaybackMediaSession.ts` — 音声要素で再生している間の Media Session（要求 6 の 8）。
 - `recordedPlaybackPositions.ts` / `hooks/useRecordedPlaybackPosition.ts` / `components/ResumeNotice.tsx` — 録画の続きからの再生（要求 7）。順に、`localStorage` の読み書きと変更の通知、開始位置への seek と保存のタイミング、`最初から再生` の表示を持つ。再生画面の page が開始位置を 1 回だけ読み、recorded streaming の `ss` と player に渡す。
@@ -467,7 +468,7 @@ result だけを共有する。
 - 無音は音声要素の `muted` で作る。iOS は `volume` を変えられず、`muted` の音声要素は background でも停止しない。`play()` は user が mute していない限り `muted` を外した状態で呼び、直後に無音にする。無音のまま再生を始めると、再生の許可が無いことを検出できない。無音にするのは音声要素が一度再生できる状態（`HAVE_FUTURE_DATA`）になってからとする。映像を持たない音声を準備中に無音にして、iOS の準備を妨げることを避けるためである。
 - 映像の準備ができてから 5 秒たっても音声要素が再生できる状態にならない場合は、音声の URL の error と同じに扱う。音声だけの URL をやめて media URL に替えた後の期限は 8 秒とする。
 - `<audio>` は対象の再生方式の間 mount したままにし、media URL の変更では `src` だけを差し替える。user gesture で得た再生の許可は要素ごとに付くため、要素を作り直すと seek restart 後に再生できない。
-- 音声要素の HLS は browser の native HLS で再生する。live の時刻の対応は、hls.js の fragment の `programDateTime` と `start`、音声要素の `getStartDate()` から求める。server の live HLS の `-hls_flags` には `program_date_time` を付ける。
+- 音声要素の HLS は browser の native HLS で再生する。live の時刻の対応は、hls.js の fragment の `programDateTime` と `start`、音声要素の `getStartDate()` から求める。server の live HLS の `-hls_flags` には `program_date_time` を付ける。native HLS は segment の長さの 3 倍だけ最新より前から再生を始めるため、映像と segment の長さが違う音声だけの variant では、開始位置が数秒ずれる。このため live でも、映像ではなく音声要素を seek して合わせる。
 
 ### Player surface / controls visual contract
 

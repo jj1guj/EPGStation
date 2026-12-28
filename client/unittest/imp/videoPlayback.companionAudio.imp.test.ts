@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   CompanionAudio,
-  resolveHlsJsStartDate,
   type CompanionTimeline,
 } from '@/features/video/playback/playbackCompanionAudio'
 
@@ -55,12 +54,10 @@ function setHidden(next: boolean) {
 
 function create({
   timeline = 'same',
-  hls = null,
   video = fakeMedia('video'),
   audio = fakeMedia('audio'),
 }: {
   timeline?: CompanionTimeline
-  hls?: unknown
   video?: FakeMedia
   audio?: FakeMedia
 } = {}) {
@@ -70,7 +67,6 @@ function create({
     video: video as unknown as HTMLVideoElement,
     audio: audio as unknown as HTMLAudioElement,
     timeline,
-    getHls: () => hls as never,
     onPlayRejected,
     onUnavailable,
   })
@@ -79,20 +75,6 @@ function create({
   })
 
   return { companion, video, audio, onPlayRejected, onUnavailable }
-}
-
-const PDT = 1_700_000_000_000
-
-function hlsWithDates(dates: (number | null)[]) {
-  return {
-    latestLevelDetails: {
-      fragments: dates.map((programDateTime, index) => ({
-        start: index * 3,
-        duration: 3,
-        programDateTime,
-      })),
-    },
-  }
 }
 
 describe('CompanionAudio', () => {
@@ -340,51 +322,6 @@ describe('CompanionAudio', () => {
     expect(audio.currentTime).toBe(3)
   })
 
-  it('[AC 6.5] maps live times through the program date time', async () => {
-    const audio = fakeMedia('audio', { currentTime: 1 })
-    // The audio joined the playlist 6 seconds later than hls.js did.
-    set(audio, { getStartDate: () => new Date(PDT + 6000) })
-    const { companion, video } = create({
-      timeline: 'program-date-time',
-      audio,
-      hls: hlsWithDates([PDT, PDT + 3000, PDT + 6000]),
-    })
-    await companion.play()
-    expect(companion.currentTime).toBe(7)
-    vi.advanceTimersByTime(1250)
-    expect(video.currentTime).toBe(7.5)
-
-    companion.seek(8)
-    expect(audio.currentTime).toBe(2)
-  })
-
-  it('[AC 6.5] applies a live seek once the time mapping is known', () => {
-    const audio = fakeMedia('audio')
-    set(audio, { getStartDate: () => new Date(NaN) })
-    const { companion, onUnavailable } = create({
-      timeline: 'program-date-time',
-      audio,
-      hls: hlsWithDates([PDT]),
-    })
-    companion.seek(8)
-    expect(companion.currentTime).toBe(8)
-    expect(audio.currentTime).toBe(0)
-
-    set(audio, { getStartDate: () => new Date(PDT + 6000) })
-    vi.advanceTimersByTime(250)
-    expect(audio.currentTime).toBe(2)
-    expect(onUnavailable).not.toHaveBeenCalled()
-  })
-
-  it('[AC 6.6] gives up when a live playlist has no program date time', () => {
-    const { onUnavailable } = create({
-      timeline: 'program-date-time',
-      hls: hlsWithDates([null, null]),
-    })
-    vi.advanceTimersByTime(250)
-    expect(onUnavailable).toHaveBeenCalledTimes(1)
-  })
-
   it('[AC 6.6] gives up when the audio fails', () => {
     const { audio, onUnavailable } = create()
     audio.dispatchEvent(new Event('error'))
@@ -400,32 +337,5 @@ describe('CompanionAudio', () => {
     vi.advanceTimersByTime(1000)
     expect(audio.play).not.toHaveBeenCalled()
     expect(onUnavailable).not.toHaveBeenCalled()
-  })
-})
-
-describe('resolveHlsJsStartDate', () => {
-  it('uses the fragment being played, else the newest dated one', () => {
-    const hls = {
-      latestLevelDetails: {
-        fragments: [
-          { start: 0, duration: 3, programDateTime: PDT },
-          { start: 3, duration: 3, programDateTime: PDT + 3100 },
-        ],
-      },
-    }
-    expect(resolveHlsJsStartDate(hls, 1)).toBe(PDT)
-    expect(resolveHlsJsStartDate(hls, 4)).toBe(PDT + 100)
-    expect(resolveHlsJsStartDate(hls, 99)).toBe(PDT + 100)
-  })
-
-  it('tells a missing playlist from one without dates', () => {
-    expect(resolveHlsJsStartDate(null, 0)).toBeNull()
-    expect(resolveHlsJsStartDate({ latestLevelDetails: null }, 0)).toBeNull()
-    expect(
-      resolveHlsJsStartDate(
-        { latestLevelDetails: { fragments: [{ start: 0, duration: 3, programDateTime: null }] } },
-        0,
-      ),
-    ).toBe('unsupported')
   })
 })
