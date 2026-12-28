@@ -82,6 +82,7 @@ const recorded: readonly RouteContract[] = [
     { file: 'recorded/{recordedId}/unprotect', methods: ['put'] },
     { file: 'videos/upload', methods: ['post'] },
     { file: 'videos/{videoFileId}', methods: ['get', 'del'] },
+    { file: 'videos/{videoFileId}/audio', methods: ['get'] },
     { file: 'videos/{videoFileId}/duration', methods: ['get'] },
     { file: 'videos/{videoFileId}/kodi', methods: ['post'] },
     { file: 'videos/{videoFileId}/playlist', methods: ['get'] },
@@ -623,7 +624,7 @@ describe('Service Interface public contract [SI-2.1/SI-2.2/SI-2.3]', () => {
         [
             'recorded/video/thumbnail/drop-log/tag',
             recorded,
-            '59e74ed728aa696874267e607d9574357f81ab85aea6aec0be60a5061b9362a3',
+            '7a7675f1a12267830850fd0457f063f99c4b62ba24818d0dba1fb5d4a15d4df6',
         ],
         ['encode/storage/stream', media, '1f837c5e4db017f276e471accf47096cdb3dbf7a866378e08f126e0dfc4b87ce'],
     ] as const)(

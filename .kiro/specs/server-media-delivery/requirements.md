@@ -59,6 +59,8 @@
 11. The 映像配信・再生連携機能 shall 録画ファイルを外部アプリで開くためのプレイリストを提供する
 12. The 映像配信・再生連携機能 shall 録画済み番組、動画情報、実パス、および視聴用変換の確立へ正の有限な開始期限を適用す
     る
+13. The 映像配信・再生連携機能 shall MP4の録画ファイルの音声だけを、変換せずに、元のファイルと同じ時刻を持つMP4として提
+    供する
 
 > **Recorded Content provider契約:** consumerはproviderが解決済みsourceに保持して渡す`playPosition`を再生位置選択
 > へ用いる。provider失敗時にDB、実path、動画情報を直接再解決するfallbackを持たず、公開API、IPC、設定、DB schema、公開
@@ -78,6 +80,10 @@
 > **録画ファイルのContent-Type:** 録画ファイルの取得（`GET /api/videos/{id}`）は、中身から判定した種別をContent-Typeに返す。
 > Matroska（mkv）は、公開APIの応答定義が列挙する`video/x-matroska`で返し、判定ライブラリが別名`video/matroska`を返しても
 > 公開する値は`video/x-matroska`に統一する。
+
+> **音声だけの取得:** `GET /api/videos/{id}/audio`は、MP4の録画ファイルから音声トラックだけを取り出した`audio/mp4`を返し、
+> Rangeによる部分取得に応じる。録画ファイルがない場合、録画中の場合、MP4でない場合、音声トラックを取り出せない場合（断片化
+> MP4を含む）は404を返す。
 
 > **縮小時の再送:** Acceptance Criteria 9では、すでに配信した範囲を再送する場合がある。
 

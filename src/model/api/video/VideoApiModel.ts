@@ -2,6 +2,7 @@ import { fileTypeFromFile } from 'file-type';
 import { inject, injectable, optional } from 'inversify';
 import * as path from 'path';
 import type * as apid from '../../../../api.js';
+import { loadMp4AudioTrack } from '../../../util/Mp4AudioTrack.js';
 import IRecordedDB from '../../db/IRecordedDB.js';
 import IVideoFileDB from '../../db/IVideoFileDB.js';
 import IConfiguration from '../../IConfiguration.js';
@@ -10,7 +11,7 @@ import IStreamManageModel from '../../service/stream/manager/IStreamManageModel.
 import { toLegacyRecordedDeliveryError } from '../../service/stream/recorded/RecordedDeliveryLeaseConsumer.js';
 import IApiUtil from '../IApiUtil.js';
 import IPlayList from '../IPlayList.js';
-import IVideoApiModel, { VideoDelivery, VideoFilePathInfo } from './IVideoApiModel.js';
+import IVideoApiModel, { AudioDelivery, VideoDelivery, VideoFilePathInfo } from './IVideoApiModel.js';
 import IVideoUtil from './IVideoUtil.js';
 
 /**
@@ -103,6 +104,30 @@ export default class VideoApiModel implements IVideoApiModel {
             await delivery.release();
             throw error;
         }
+    }
+
+    /**
+     * 録画ファイルの音声だけの配信を開く
+     * @return 録画ファイルがない、録画中、または音声を取り出せない形式なら null
+     */
+    public async openAudioDelivery(videoFileId: apid.VideoFileId): Promise<AudioDelivery | null> {
+        const delivery = await this.openDelivery(videoFileId);
+        if (delivery === null) {
+            return null;
+        }
+
+        let track = null;
+        try {
+            if (delivery.isTail !== true && delivery.mime === 'video/mp4') {
+                track = await loadMp4AudioTrack(delivery.path);
+            }
+        } finally {
+            if (track === null) {
+                await delivery.release();
+            }
+        }
+
+        return track === null ? null : { track, release: () => delivery.release() };
     }
 
     /**

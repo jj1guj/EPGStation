@@ -1,4 +1,5 @@
 import type * as apid from '../../../../api.js';
+import type { Mp4AudioTrack } from '../../../util/Mp4AudioTrack.js';
 import type { RecordedPlaybackReader } from '../../operator/recorded/IRecordedPlaybackSourceProvider.js';
 import IPlayList from '../IPlayList.js';
 
@@ -15,6 +16,12 @@ export interface VideoDelivery extends VideoFilePathInfo {
     release(): Promise<void>;
 }
 
+/** 音声だけの配信。`release` で録画ファイルの利用権を返す。 */
+export interface AudioDelivery {
+    readonly track: Mp4AudioTrack;
+    release(): Promise<void>;
+}
+
 /**
  * 録画済みビデオファイル（実体file）に対するAPI層の契約。ファイルパス取得・配信のための
  * 貸し出し（`openDelivery`）・プレイリスト生成・削除・長さ取得・kodi連携を提供する。
@@ -23,6 +30,7 @@ export interface VideoDelivery extends VideoFilePathInfo {
 export default interface IVideoApiModel {
     getFullFilePath(videoFileId: apid.VideoFileId): Promise<VideoFilePathInfo | null>;
     openDelivery(videoFileId: apid.VideoFileId, isActive?: () => boolean): Promise<VideoDelivery | null>;
+    openAudioDelivery(videoFileId: apid.VideoFileId): Promise<AudioDelivery | null>;
     getM3u8(host: string, isSecure: boolean, videoFileId: apid.VideoFileId): Promise<IPlayList | null>;
     deleteVideoFile(videoFileId: apid.VideoFileId): Promise<void>;
     getDuration(videoFileId: apid.VideoFileId): Promise<number>;

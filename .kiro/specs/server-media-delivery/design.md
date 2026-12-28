@@ -310,6 +310,22 @@ processを自前で起動しないことは
 `test/server/media-delivery/recorded-stream-getvideoinfo.imp.test.ts`が固定する。deadlineとSIGKILLの
 contract自体は`test/server/recorded-content/probe.spec.test.ts`が固定する。
 
+### 5.6 音声だけの取得
+
+`GET /api/videos/{videoFileId}/audio`は、MP4の録画ファイルから音声トラックだけを取り出した仮想的なMP4を返す。iPhone・iPad
+の画面は映像を`<video>`、音声を`<audio>`で再生するため、同じファイルを二重に読み込まずに済むよう、音声の分だけを渡す。
+
+-   `src/util/Mp4AudioTrack.ts`の`loadMp4AudioTrack`は、元の`moov`から`soun`のtrakだけを残し、chunk offset（`stco`・`co64`）を
+    書き換えたheaderと、元のファイル上の音声chunkの位置の表を作る。音声の符号化データ、sample table、edit listは変えないため、
+    時刻は元のファイルと一致する。変換もprocessの起動もしない。
+-   返すバイト列は`ftyp`、`moov`、`mdat`の順に並び、`mdat`の中身は音声chunkを元の順に詰めたものである。Rangeは、この並びの上の
+    位置として扱い、必要な部分だけを元のファイルから読む。音声chunkは映像の間に細かく散らばるため、近いchunkを最大1MiBの範囲
+    ごとにまとめて読む。
+-   作った表は、path・更新時刻・大きさが同じ間、最近の4件をメモリーに保持する。
+-   `moov`がない、`moov`が128MiBを超える、断片化MP4（`mvex`）、音声トラックがない、対応しない構造の場合は、音声を取り出せない
+    ものとして扱う。
+-   `VideoApiModel.openAudioDelivery`は5.4までと同じ録画利用権（lease）を取得し、応答の終端または切断で一回だけ解放する。
+
 ## 6. HLS識別番号と公開path
 
 ### 6.1 起動時の残存成果物の削除
@@ -483,9 +499,9 @@ carrier、tuner access、recorded-content、process managerの内部実装を本
 
 ### 10.2 test層、外部境界、資源所有権
 
--   `unittest/spec`はRequirements 1から9の全87 ACだけを、利用者または関係機能から観測できる入力、応答、stream、状態、通
+-   `unittest/spec`はRequirements 1から9の全88 ACだけを、利用者または関係機能から観測できる入力、応答、stream、状態、通
     知、停止、成果物、診断として一件ずつ検証する。
--   R10.1の87 ACはRequirements 1から9の仕様test件数であり、R10.3の92行matrixは本書10.4である。いずれも機能の仕様test件
+-   R10.1の88 ACはRequirements 1から9の仕様test件数であり、R10.3の93行matrixは本書10.4である。いずれも機能の仕様test件
     数へ加えない。
 -   `unittest/imp`は再生位置、ID reservation・cursor・wrap・reuse、exact artifact集合、公開path生成、readiness、timeout
     race、process停止段階、cleanup finalizer・latch、Readable所有権、placeholderを検証する。R10.2の証拠は10.1に記載した4
@@ -543,7 +559,7 @@ carrier、tuner access、recorded-content、process managerの内部実装を本
 
 ### 10.4 機能固有Test Matrix
 
-本表を本機能唯一のTest Matrixとする。全92 ACを一行ずつ一意な`MD-N.M`へ割り当て、Requirements traceabilityの正式な
+本表を本機能唯一のTest Matrixとする。全93 ACを一行ずつ一意な`MD-N.M`へ割り当て、Requirements traceabilityの正式な
 `R1.1`形式とは名前空間を分ける。`S`は`unittest/spec`主test、`I`は`unittest/imp`、`G`はintegration、`M`は本表そのもの、`品質判定`は
 10.5の判定である。同じACを別のTest IDへ重複割当しない。
 
@@ -570,6 +586,7 @@ carrier、tuner access、recorded-content、process managerの内部実装を本
 | MD-2.10 | `recorded-delivery.spec.test.ts#[PRIMARY R2.10]`                              | S/G      | C,C,T,T,T,N,T,C,T | R                                       | 期                            | query/reader                               | recorded-content/filesystem                    | 番組・fileなし/open拒否            | stream・processを開始せず失敗                                              | spec                            |
 | MD-2.11 | `recorded-delivery.spec.test.ts#[PRIMARY R2.11]`                              | S/G      | C,C,T,T,T,N,T,C,T | R                                       | 無                            | playlist文字列                             | HTTP/recorded-content                          | 対象なし                           | 録画file直接URLのplaylist                                                  | spec                            |
 | MD-2.12 | `recorded-delivery.spec.test.ts#[PRIMARY R2.12]`                              | S/I/G    | N,N,N,T,T,N,T,C,T | R/P                                     | 期/同                         | query/reader/handle/timer                  | recorded-content/filesystem/process            | 各確立失敗・late結果               | 一件の正の有限期限で決着し後着資源を停止                                   | spec                            |
+| MD-2.13 | `mp4-audio-track.spec.test.ts#[PRIMARY R2.13]`                              | S/G      | C,C,T,T,N,N,T,C,T | R                                       | 無                            | reader/handle                              | HTTP/filesystem                                | 対象外の形式・読取り失敗           | 音声トラックだけの有効なMP4と任意のRangeの一致                             | spec                     |
 | MD-3.1  | `hls-lifecycle.spec.test.ts#[PRIMARY R3.1]`                                   | S/I/G    | N,N,T,T,T,T,T,C,T | H未予約                                 | 同                            | ID予約/artifact snapshot                   | filesystem                                     | 全候補使用中                       | activeとartifact双方にないIDを一件だけ予約                                 | spec                            |
 | MD-3.2  | `hls-lifecycle.spec.test.ts#[PRIMARY R3.2]`                                   | S/I      | N,N,T,T,T,T,T,C,T | H released                              | 順/同                         | cursor/reservation                         | 非適用                                         | 強制解放直後                       | 解放IDの次の安全候補から走査                                               | spec                            |
 | MD-3.3  | `hls-lifecycle.spec.test.ts#[PRIMARY R3.3]`                                   | S/I      | N,N,T,T,T,T,T,C,T | H starting/stopping                     | wrap/同                       | cursor/sets                                | 非適用                                         | wrap先使用中                       | MAX_SAFE_INTEGER後0へ戻り使用IDをskip                                      | spec                            |
@@ -636,15 +653,15 @@ carrier、tuner access、recorded-content、process managerの内部実装を本
 | MD-9.6  | `command.spec.test.ts#[PRIMARY R9.6]`                                         | S/I/G    | N,N,T,T,T,T,T,C,T | R/P starting                            | 無                            | command/metadata                           | process/recorded-content                       | 位置不正                           | TSは空、非TSは10進再生位置へSS置換                                         | spec                            |
 | MD-9.7  | `command.spec.test.ts#[PRIMARY R9.7]`                                         | S/I      | T,T,T,T,T,N,T,C,T | L/R/H/P                                 | 無                            | command                                    | process                                        | 値非適用/null                      | 別値を推定せずplaceholderを残す                                            | spec                            |
 | MD-9.8  | `command.spec.test.ts#[PRIMARY R9.8]`                                         | S/I/G    | T,T,T,T,T,N,T,C,T | P starting                              | 無                            | spawn env                                  | process                                        | ambient env変化                    | 親envだけ継承し追加env 0件                                                 | spec                            |
-| MD-10.1 | `*.spec.test.ts`の87主test#MD-10.1                                    | S        | N×9               | 全仕様状態                              | 無                            | spec test                                  | 非適用                                         | AC欠落・重複                       | R1–R9全87 ACにspec主testが一つずつ対応する                                 | spec                            |
+| MD-10.1 | `*.spec.test.ts`の88主test#MD-10.1                                    | S        | N×9               | 全仕様状態                              | 無                            | spec test                                  | 非適用                                         | AC欠落・重複                       | R1–R9全88 ACにspec主testが一つずつ対応する                                 | spec                            |
 | MD-10.2 | `live-delivery.test.tsほか3 fileの個別結果#MD-10.2`                   | I        | N×9               | 全内部状態                              | 境界/race                     | assertion結果                     | 非適用                                         | 分岐未割当               | 10.1記載の4 imp fileから値域・exact集合・終了・失敗の具体的結果を提示      | imp                             |
-| MD-10.3 | 本表（10.4）#MD-10.3                                                  | M        | N×9               | starting/ready/stopping/stopped/restart | 100ms/1秒/15秒/30秒/late/同着 | stream/file/timer/listener/handle/artifact | 非適用                                         | matrix空欄                         | 92行の一意性と全状態・時間・race・資源分類が揃う                           | review                          |
+| MD-10.3 | 本表（10.4）#MD-10.3                                                  | M        | N×9               | starting/ready/stopping/stopped/restart | 100ms/1秒/15秒/30秒/late/同着 | stream/file/timer/listener/handle/artifact | 非適用                                         | matrix空欄                         | 93行の一意性と全状態・時間・race・資源分類が揃う                           | review                          |
 | MD-10.4 | `media-delivery-http.integration.test.tsほか境界のintegration fileの個別結果#MD-10.4` | G        | N×9               | 全結合状態                              | 順/late                       | 全境界資源                                 | HTTP/filesystem/process/tuner/recorded-content | 境界未接続                         | 10.1記載の境界のintegration fileの結果とDB間接・IPC非適用理由を提示            | integration                     |
 | MD-10.5 | 機能固有suiteとRuntime R9 AC9#MD-10.5                                 | 品質判定 | N×9               | 品質判定                                | 全件成功/C0・C1               | suite/coverage                             | Runtime                                        | 未実行・失敗・除外未解決           | feature全件成功かつserver全体のC0・C1成立まで未完了                       | coverage                        |
 
 ### 10.5 品質判定
 
-本機能の完了判定は、Requirements 1から9の機能固有`unittest/spec`主test 87件、Requirement 10.2の具体的な
+本機能の完了判定は、Requirements 1から9の機能固有`unittest/spec`主test 88件、Requirement 10.2の具体的な
 `unittest/imp`結果、およびRequirement 10.4の具体的な`integration`結果の全件成功に加え、`server-application-runtime`
 Requirement 9 Acceptance Criterion 9（server全体の単体testだけで`src/**`のC0・C1が100%）を満たすことを必要条件とする。
 本機能のtestはcoverageを判定しない。
@@ -680,6 +697,7 @@ Requirement 9 Acceptance Criterion 9（server全体の単体testだけで`src/**
 | R2.10       | 5: 対象確認失敗                                                    |
 | R2.11       | 5: 外部playlist                                                    |
 | R2.12       | 5: 開始期限                                                        |
+| R2.13       | 5.6: 音声だけの取得                                                |
 | R3.1        | 6.2: 未使用ID                                                      |
 | R3.2        | 6.2: cursor                                                        |
 | R3.3        | 6.2: wrap                                                          |
@@ -746,9 +764,9 @@ Requirement 9 Acceptance Criterion 9（server全体の単体testだけで`src/**
 | R9.6        | 3.1、5: 録画再生位置                                               |
 | R9.7        | 3.1: 値なしplaceholder未置換                                       |
 | R9.8        | 3.1: 親環境変数の継承                                              |
-| R10.1       | 10.1、10.4: 全87 ACの仕様test                                      |
+| R10.1       | 10.1、10.4: 全88 ACの仕様test                                      |
 | R10.2       | 10.1、10.3、10.4: 4 imp fileの具体的結果、値域・分岐 |
-| R10.3       | 10.3、10.4: 状態・時間・race・資源の全92 AC matrix                 |
+| R10.3       | 10.3、10.4: 状態・時間・race・資源の全93 AC matrix                 |
 | R10.4       | 10.1、10.2、10.4: 境界のintegration file、DB間接・IPC非適用            |
 | R10.5       | 10.5: 機能固有全件成功とserver全体のC0・C1                         |
 
@@ -771,7 +789,7 @@ Requirement 9 Acceptance Criterion 9（server全体の単体testだけで`src/**
 | client playlist path                       | `client/src/features/video/playback/playbackLifecycleTypes.ts`（`buildHlsPlaylistUrl`）、`playbackLifecycleControllerBase.ts` | `./streamfiles/stream{id}.m3u8`                                                                                                                                                        |
 | stream API                                 | `src/model/service/api/streams.ts`、`src/model/service/api/streams/`                              | route・response                                                                                                                                                                        |
 | Kodi API                                   | `src/model/service/api/videos/{videoFileId}/kodi.ts`                                              | 認証、URL境界、30秒期限                                                                                                                                                                |
-| 機能固有server test                        | `test/server/media-delivery/`                                                                     | 87 ACの仕様主test、92行のmatrix、固有imp・integration assertion                                                                                                                          |
+| 機能固有server test                        | `test/server/media-delivery/`                                                                     | 88 ACの仕様主test、93行のmatrix、固有imp・integration assertion                                                                                                                          |
 
 active stream registry、recorded IDの確定・保持時点、recorded-use lease、service child snapshot handler、または容量削除
 候補filterを変更する場合は、利用中snapshotとRuntimeの権威的deletion gateを同じ変更単位で再検証する。

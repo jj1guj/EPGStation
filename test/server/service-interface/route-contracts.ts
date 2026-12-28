@@ -1,3 +1,5 @@
+import { Readable } from 'node:stream';
+
 export type RouteMethod = 'del' | 'get' | 'post' | 'put';
 export type ContractGroup = 'media' | 'recorded' | 'scheduling';
 
@@ -612,6 +614,20 @@ export const recordedRouteCases: readonly RouteContractCase[] = [
         undefined,
         200,
         { code: 200 },
+    ),
+    binary(
+        'recorded',
+        'videos/{videoFileId}/audio',
+        'IVideoApiModel',
+        'openAudioDelivery',
+        { params: { videoFileId: '22' } },
+        [22],
+        {
+            release: async () => undefined,
+            track: { createReadStream: () => Readable.from([Buffer.from('synthetic-audio')]), size: 15 },
+        },
+        'audio/mp4',
+        'synthetic-audio',
     ),
     json(
         'recorded',

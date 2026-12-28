@@ -1,6 +1,8 @@
+import { pipeline } from 'stream';
 import express from 'express';
 import * as fs from 'fs';
 import * as path from 'path';
+import type { Mp4AudioTrack } from '../../util/Mp4AudioTrack.js';
 import { INVALID_SUB_DIRECTORY_ERROR } from '../../util/SubDirectoryUtil.js';
 import IPlayList from '../api/IPlayList.js';
 import { RESERVATION_NOT_EDITABLE_ERROR } from '../operator/reservation/ReservationNotEditableError.js';
@@ -206,6 +208,44 @@ export const responseFile = (
     const option = { start: start, end: end };
     const stream = fs.createReadStream(filePath, option);
     sendResponse(206, req, res, responseHeaders, stream, onTerminal);
+};
+
+/**
+ * 録画ファイルの音声だけを、Range に応じて返す。
+ * @param onTerminal 応答の終端または切断で一回だけ呼ぶ
+ */
+export const responseAudioTrack = (
+    req: express.Request,
+    res: express.Response,
+    track: Mp4AudioTrack,
+    onTerminal: () => Promise<void>,
+): void => {
+    const finish = (): void => {
+        void onTerminal().catch(() => {
+            // The delivery owner records release failures without changing this HTTP terminal outcome.
+        });
+    };
+    const range = readRangeHeader(req.headers['range'], track.size);
+    res.set({ 'Content-Type': 'audio/mp4', 'Accept-Ranges': 'bytes' });
+    if (range !== null && (range.Start < 0 || range.Start > range.End || range.Start >= track.size)) {
+        res.status(416).set('Content-Range', `bytes */${track.size}`).end();
+        finish();
+        return;
+    }
+
+    const start = range === null ? 0 : range.Start;
+    const end = range === null ? track.size - 1 : Math.min(range.End, track.size - 1);
+    if (range !== null) {
+        res.status(206).set('Content-Range', `bytes ${start}-${end}/${track.size}`);
+    }
+    res.set('Content-Length', String(end - start + 1));
+    if (req.method === 'HEAD') {
+        res.end();
+        finish();
+        return;
+    }
+    // A disconnected client ends the pipeline with an error, which needs no answer.
+    pipeline(track.createReadStream(start, end), res, finish);
 };
 
 const readRangeHeader = (
