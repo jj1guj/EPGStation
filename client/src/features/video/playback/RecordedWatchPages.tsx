@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
-import { useMemo } from 'react'
-import { useLocation, useParams } from 'react-router-dom'
+import { useMemo, useRef } from 'react'
+import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import { useScrollHistoryPageReady } from '@/app/scrollHistory'
 import type { ShellSnackbarState } from '@/app/AppShell'
 import type { LiveStreamConfig } from '@/app/serverApi'
@@ -14,9 +14,19 @@ import {
 import { buildPlaybackMediaSource } from './playbackMedia'
 import { resolveRecordedStreamingWatchRoute, resolveRecordedWatchRoute } from './playbackRoutes'
 import { detectMobilePlatform } from './platformDetection'
+import {
+  buildQualitySwitchPath,
+  resolveRecordedQualityNames,
+  type PlaybackQualityChoice,
+  type PlaybackQualitySwitchState,
+} from './playbackQuality'
+import { writeRecordedSelectStreamSetting } from '@/features/recorded/requests/streamSelect'
+import { getVideoPlayerStorage } from './lib/playbackShellSupport'
 import { RecordedWatchInfoCard } from './components/RecordedWatchInfoCard'
 import { useRecordedPlaybackTarget } from './hooks/useRecordedPlaybackPosition'
 import { resolveRecordedPlaybackFileType, useRecordedWatchInfo } from './hooks/useRecordedWatchInfo'
+
+const RECORDED_SELECT_TYPES = { hls: 'HLS', webm: 'WebM', mp4: 'MP4' } as const
 
 export interface RecordedWatchPageProps {
   isNavigationOpen: boolean
@@ -172,7 +182,45 @@ export function RecordedStreamingWatchPage({
     route.ok ? route.value : null,
     location.pathname,
     location.search,
+    location.state,
   )
+  const navigate = useNavigate()
+  /** The position playback has reached, for a switch of quality. */
+  const playedSecondsRef = useRef(0)
+  const streamingType = route.ok ? route.value.streamingType : null
+  const fileType = route.ok ? route.value.fileType : null
+  const currentMode = route.ok ? route.value.mode : 0
+  const quality = useMemo((): PlaybackQualityChoice | undefined => {
+    if (streamingType === null || fileType === null) {
+      return undefined
+    }
+
+    return {
+      names: resolveRecordedQualityNames(streamConfig, fileType, streamingType),
+      current: currentMode,
+      onSelect: (mode) => {
+        writeRecordedSelectStreamSetting(getVideoPlayerStorage(), {
+          type: RECORDED_SELECT_TYPES[streamingType],
+          mode,
+        })
+        const state: PlaybackQualitySwitchState = {
+          qualitySwitchSeconds: Math.floor(playedSecondsRef.current),
+        }
+        navigate(buildQualitySwitchPath(location.pathname, location.search, mode), {
+          replace: true,
+          state,
+        })
+      },
+    }
+  }, [
+    currentMode,
+    fileType,
+    location.pathname,
+    location.search,
+    navigate,
+    streamConfig,
+    streamingType,
+  ])
   const mediaSource = route.ok
     ? buildPlaybackMediaSource({
         route: route.value,
@@ -242,6 +290,10 @@ export function RecordedStreamingWatchPage({
             streamingType={route.value.streamingType}
             streamStartUrl={mediaSource?.streamStartUrl}
             viewportWidth={viewportWidth}
+            quality={quality}
+            onTimeChange={(seconds) => {
+              playedSecondsRef.current = seconds
+            }}
           />
           {infoQuery.data === null || infoQuery.data === undefined ? undefined : (
             <RecordedWatchInfoCard item={infoQuery.data} />

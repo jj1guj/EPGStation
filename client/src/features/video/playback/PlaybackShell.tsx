@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ShellSnackbarState } from '@/app/AppShell'
 import type { PlaybackStreamingType, RecordedStreamingFileType } from './playbackRoutes'
 import {
@@ -14,6 +14,8 @@ import { detectMobilePlatform } from './platformDetection'
 import { PlaybackControlsOverlay } from './components/PlaybackControlsOverlay'
 import { PlaybackVideoElement } from './components/PlaybackVideoElement'
 import { ResumeNotice } from './components/ResumeNotice'
+import type { PlaybackSettingsView } from './components/PlaybackSettingsMenu'
+import type { PlaybackQualityChoice } from './playbackQuality'
 import { useLiveSeekWindow } from './hooks/useLiveSeekWindow'
 import { usePlaybackCompanionAudio } from './hooks/usePlaybackCompanionAudio'
 import { usePlaybackControlsVisibility } from './hooks/usePlaybackControlsVisibility'
@@ -76,6 +78,10 @@ export interface PlaybackPlayerContainerProps {
   suppressCanPlayControlsVisible?: boolean
   showLifecycleError?: boolean
   viewportWidth?: number
+  /** The qualities the player can switch to (requirements.md 8). */
+  quality?: PlaybackQualityChoice
+  /** The position of the media, in the times of the seek bar. */
+  onTimeChange?: (seconds: number) => void
 }
 
 export function PlaybackPlayerContainer({
@@ -99,7 +105,10 @@ export function PlaybackPlayerContainer({
   suppressCanPlayControlsVisible = false,
   showLifecycleError = true,
   viewportWidth = 1440,
+  quality,
+  onTimeChange,
 }: PlaybackPlayerContainerProps) {
+  const [settingsView, setSettingsView] = useState<PlaybackSettingsView>('closed')
   const videoRef = useRef<HTMLVideoElement | null>(null)
   const playerRef = useRef<HTMLElement | null>(null)
   const companionRef = useRef<PlaybackCompanion | null>(null)
@@ -240,6 +249,9 @@ export function PlaybackPlayerContainer({
     setCurrentTime: media.setCurrentTime,
     seekTo: seek.commitSeekBarTime,
   })
+  useEffect(() => {
+    onTimeChange?.(media.currentTime)
+  }, [media.currentTime, onTimeChange])
   const volumeLabel = resolveVolumeControlLabel({ volume: media.volume, muted: media.muted })
   const volumeIcon = resolveVolumeControlIcon({ volume: media.volume, muted: media.muted })
   const isLoading =
@@ -307,7 +319,9 @@ export function PlaybackPlayerContainer({
     <section
       aria-label="プレイヤー"
       className={styles.playerContainer}
-      data-controls-visible={String(controls.controlsVisible && !areControlsBlocked)}
+      data-controls-visible={String(
+        (controls.controlsVisible || settingsView !== 'closed') && !areControlsBlocked,
+      )}
       data-cursor-hidden={String(controls.isCursorHidden)}
       data-fullscreen-fallback={String(fullscreen.isFullscreenFallback)}
       data-force-landscape={String(fullscreen.isFullscreen && fullscreen.forcesLandscapeInPortrait)}
@@ -395,7 +409,7 @@ export function PlaybackPlayerContainer({
       {position.resumedSeconds === null ? undefined : (
         <ResumeNotice seconds={position.resumedSeconds} onStartOver={position.startOver} />
       )}
-      {(controls.controlsVisible || seek.pendingSeekTime !== null) &&
+      {(controls.controlsVisible || seek.pendingSeekTime !== null || settingsView !== 'closed') &&
       !isPlayerLoading &&
       !areControlsBlocked ? (
         <PlaybackControlsOverlay
@@ -423,6 +437,9 @@ export function PlaybackPlayerContainer({
           onToggleSubtitle={subtitles.toggleSubtitle}
           onEnterPictureInPicture={fullscreen.enterPictureInPicture}
           onToggleFullscreen={fullscreen.toggleFullscreen}
+          quality={quality}
+          settingsView={settingsView}
+          onSettingsViewChange={setSettingsView}
         />
       ) : undefined}
     </section>

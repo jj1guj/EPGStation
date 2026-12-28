@@ -161,3 +161,15 @@ Video playback は live watch、recorded direct watch、recorded streaming watch
 5. 4 で途中から再生したとき、player の上端に再生を始めた位置と `最初から再生` button を表示する。button は先頭へ seek する。表示は、button を押したとき、または再生が始まって 8 秒たったときに消す。
 6. 保存する内容は video file ID、recorded ID、再生位置、総尺、更新時刻、再生画面の path とし、番組名は含めない。`localStorage` が使えない場合と保存内容が壊れている場合は、保存済みの位置が無いものとして扱い、再生を妨げない。
 7. 続きを見られる録画の Dashboard での表示は `frontend-dashboard` の要求 1 の 11 に従う。
+
+### 要求 8: 再生中の画質の切り替え
+
+**目的:** ユーザーとして、全画面のまま、再生画面の中から画質を変えたい。
+
+#### 受け入れ条件
+
+1. live（HLS、M2TS-LL、WebM、MP4）と recorded streaming の再生中、その再生方式の画質（server の設定 `streamConfig` の名前の一覧）が 2 つ以上あるとき、EPGStation フロントエンドは bottom control の fullscreen button の前に歯車の `設定` button を表示する。recorded direct は画質を持たないため表示しない。
+2. `設定` button を押すと、player の中に設定の一覧を開き、`画質` と現在の画質名を表示する。`画質` を選ぶと画質の一覧に替わり、現在の画質に印（`aria-checked="true"`）を付ける。一覧は player の中に描画し、fullscreen（container fullscreen と CSS の非 native fallback のどちらでも）の間も表示する。一覧の外を押したとき、`Escape`、`設定` button をもう一度押したときに閉じる。一覧が開いている間は controls を自動で隠さない。
+3. 別の画質を選ぶと、一覧を閉じ、同じ channel または録画と再生方式のまま、選んだ画質（`mode`）の route へ履歴を増やさずに移り、stream を開き直す。player は作り直さず、fullscreen の状態を保つ。現在の画質を選んだときは一覧を閉じるだけとする。
+4. recorded streaming では、切り替える直前の再生位置から新しい画質を再生する。要求 7 の保存位置と 3 秒の巻き戻しは使わず、`最初から再生` も表示しない。
+5. 選んだ画質は、次に stream 選択 dialog を開いたときの初期値として保存する（live は `OnAirSelectStreamSetting`、recorded は `RecordedSelectStreamSetting` の `type` と `mode`）。

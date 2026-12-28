@@ -590,3 +590,75 @@
     right: 60px;
   }
 }
+
+.playbackIcon[data-playback-icon='settings']::before {
+  content: '\F0493';
+}
+
+.playbackIcon[data-playback-icon='check']::before {
+  content: '\F012C';
+}
+
+.playbackIcon[data-playback-icon='next']::before {
+  content: '\F0142';
+}
+
+.playbackIcon[data-playback-icon='back']::before {
+  content: '\F0141';
+}
+
+/* Inside the player, above the bottom controls, so that fullscreen keeps it (requirements.md 8). */
+.settingsMenu {
+  background: rgba(28, 28, 28, 0.92);
+  border-radius: 8px;
+  bottom: 64px;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100% - 72px);
+  min-width: 200px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 6px 0;
+  position: absolute;
+  right: 8px;
+  z-index: 6;
+}
+
+.settingsMenu .settingsItem {
+  align-items: center;
+  background: transparent;
+  border: 0;
+  color: #fff;
+  cursor: pointer;
+  display: flex;
+  flex: 0 0 auto;
+  font:
+    14px Arial,
+    sans-serif;
+  gap: 8px;
+  min-height: 40px;
+  padding: 0 12px;
+  text-align: left;
+  width: 100%;
+}
+
+.settingsMenu .settingsItem:hover,
+.settingsMenu .settingsItem:focus-visible {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.settingsMenu .settingsHeader {
+  border-bottom: 1px solid rgba(255, 255, 255, 0.2);
+  margin-bottom: 4px;
+}
+
+.settingsLabel {
+  flex: 1 1 auto;
+  white-space: nowrap;
+}
+
+.settingsValue {
+  color: rgba(255, 255, 255, 0.7);
+  white-space: nowrap;
+}

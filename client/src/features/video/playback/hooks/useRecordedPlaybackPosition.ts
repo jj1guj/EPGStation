@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { readQualitySwitchSeconds } from '../playbackQuality'
 import { readResumeSeconds, savePlaybackPosition } from '../recordedPlaybackPositions'
 
 /** The recording being played, and where playback starts. */
@@ -7,31 +8,46 @@ export interface RecordedPlaybackTarget {
   recordedId: number | null
   path: string
   resumeSeconds: number | null
+  /** Whether the start is offered with `最初から再生`; not for a switch of quality. */
+  showsResumeNotice: boolean
 }
 
 const SAVE_STEP_SECONDS = 5
 const STARTED_SECONDS = 1
 const NOTICE_MS = 8000
 
-/** Reads the saved position once, when the recording is opened. */
+/**
+ * Reads the saved position once, when the recording is opened, or takes the position a switch of
+ * quality left off at from the router state (requirements.md 8 の 4).
+ */
 export function useRecordedPlaybackTarget(
   route: { videoFileId: number; recordedId: number | null } | null,
   pathname: string,
   search: string,
+  routerState?: unknown,
 ): RecordedPlaybackTarget | undefined {
   const parameters = new URLSearchParams(search)
   parameters.delete('timestamp')
   const path = `${pathname}?${parameters.toString()}`
   const videoFileId = route?.videoFileId
   const recordedId = route?.recordedId ?? null
+  const switchSeconds = readQualitySwitchSeconds(routerState)
 
-  return useMemo(
-    () =>
-      videoFileId === undefined
-        ? undefined
-        : { videoFileId, recordedId, path, resumeSeconds: readResumeSeconds(videoFileId) },
-    [path, recordedId, videoFileId],
-  )
+  return useMemo(() => {
+    if (videoFileId === undefined) {
+      return undefined
+    }
+
+    return switchSeconds === null
+      ? {
+          videoFileId,
+          recordedId,
+          path,
+          resumeSeconds: readResumeSeconds(videoFileId),
+          showsResumeNotice: true,
+        }
+      : { videoFileId, recordedId, path, resumeSeconds: switchSeconds, showsResumeNotice: false }
+  }, [path, recordedId, switchSeconds, videoFileId])
 }
 
 export interface RecordedPlaybackPositionInput {
@@ -128,7 +144,9 @@ export function useRecordedPlaybackPosition(input: RecordedPlaybackPositionInput
     if (target.resumeSeconds === null) {
       return
     }
-    setNoticeTarget(target)
+    if (target.showsResumeNotice) {
+      setNoticeTarget(target)
+    }
     if (startsAtPosition) {
       setCurrentTime(target.resumeSeconds)
     } else {

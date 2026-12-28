@@ -1,8 +1,14 @@
 import type { RefObject } from 'react'
 import { useEffect } from 'react'
 import type { PlaybackControlVisibility } from '../playbackControls'
+import type { PlaybackQualityChoice } from '../playbackQuality'
 import type { SubtitleRendererContract } from '../playbackSettings'
 import styles from '../PlaybackPage.module.css'
+import {
+  PlaybackSettingsButton,
+  PlaybackSettingsMenu,
+  type PlaybackSettingsView,
+} from './PlaybackSettingsMenu'
 
 export interface PlaybackControlsOverlayProps {
   controlVisibility: PlaybackControlVisibility
@@ -31,7 +37,13 @@ export interface PlaybackControlsOverlayProps {
   onToggleSubtitle: () => void
   onEnterPictureInPicture: () => void
   onToggleFullscreen: () => void
+  /** Offered in the settings menu when there is more than one. */
+  quality?: PlaybackQualityChoice
+  settingsView?: PlaybackSettingsView
+  onSettingsViewChange?: (view: PlaybackSettingsView) => void
 }
+
+const ignoreSettingsView = () => undefined
 
 function PlaybackIcon({ icon }: { icon: string }) {
   return <span aria-hidden="true" className={styles.playbackIcon} data-playback-icon={icon} />
@@ -78,7 +90,11 @@ export function PlaybackControlsOverlay({
   onToggleSubtitle,
   onEnterPictureInPicture,
   onToggleFullscreen,
+  quality,
+  settingsView = 'closed',
+  onSettingsViewChange = ignoreSettingsView,
 }: PlaybackControlsOverlayProps) {
+  const hasSettings = quality !== undefined && quality.names.length > 1
   const playPauseLabel = isPaused ? '再生' : '一時停止'
   const playPauseIcon = isPaused ? 'play' : 'pause'
 
@@ -230,6 +246,9 @@ export function PlaybackControlsOverlay({
               <PlaybackIcon icon="picture-in-picture" />
             </button>
           ) : undefined}
+          {hasSettings ? (
+            <PlaybackSettingsButton view={settingsView} onViewChange={onSettingsViewChange} />
+          ) : undefined}
           <button
             aria-label={isFullscreen ? 'フルスクリーン終了' : 'フルスクリーン'}
             type="button"
@@ -239,6 +258,13 @@ export function PlaybackControlsOverlay({
           </button>
         </div>
       </div>
+      {hasSettings ? (
+        <PlaybackSettingsMenu
+          quality={quality}
+          view={settingsView}
+          onViewChange={onSettingsViewChange}
+        />
+      ) : undefined}
     </>
   )
 }

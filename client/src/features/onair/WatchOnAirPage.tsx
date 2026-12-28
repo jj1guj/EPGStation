@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useMemo, useRef } from 'react'
-import { useLocation } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 import type { ShellSnackbarState } from '@/app/AppShell'
 import type { LiveStreamConfig } from '@/app/serverApi'
 import { useScrollHistoryPageReady } from '@/app/scrollHistory'
@@ -11,8 +11,20 @@ import {
 } from '@/features/video/playback'
 import { resolveLiveWatchRoute } from '@/features/video/playback/playbackRoutes'
 import { buildPlaybackMediaSource } from '@/features/video/playback/playbackMedia'
+import {
+  buildQualitySwitchPath,
+  resolveLiveQualityNames,
+  type PlaybackQualityChoice,
+} from '@/features/video/playback/playbackQuality'
 import type { SettingsConsumerValue } from '@/shared/settings'
 import type { OnAirApiRepository } from './onairApi'
+import { getBrowserLocalStorage } from './lib/liveStreamSelection'
+import {
+  LIVE_STREAM_TYPE_QUERY,
+  readOnAirSelectStreamSetting,
+  writeOnAirSelectStreamSetting,
+  type LiveStreamType,
+} from './onairRequests'
 import {
   ONAIR_WATCH_INFO_QUERY_KEY,
   createOnAirWatchInfoQueryKey,
@@ -99,6 +111,35 @@ export function WatchOnAirPage({
         baseUrl: window.location.href,
       })
     : null
+  const navigate = useNavigate()
+  const streamingType = route.ok ? route.value.streamingType : null
+  const currentMode = route.ok ? route.value.mode : 0
+  const quality = useMemo((): PlaybackQualityChoice | undefined => {
+    if (streamingType === null) {
+      return undefined
+    }
+    const type = (Object.keys(LIVE_STREAM_TYPE_QUERY) as LiveStreamType[]).find(
+      (key) => LIVE_STREAM_TYPE_QUERY[key] === streamingType,
+    )
+
+    return {
+      names: resolveLiveQualityNames(streamConfig, streamingType),
+      current: currentMode,
+      onSelect: (mode) => {
+        const storage = getBrowserLocalStorage()
+        if (type !== undefined) {
+          writeOnAirSelectStreamSetting(storage, {
+            ...readOnAirSelectStreamSetting(storage),
+            type,
+            mode,
+          })
+        }
+        navigate(buildQualitySwitchPath(location.pathname, location.search, mode), {
+          replace: true,
+        })
+      },
+    }
+  }, [currentMode, location.pathname, location.search, navigate, streamConfig, streamingType])
   useScrollHistoryPageReady(
     !route.ok || (query.data !== undefined && !query.isFetching),
     `${location.pathname}${location.search}`,
@@ -154,6 +195,7 @@ export function WatchOnAirPage({
           streamingType={route.value.streamingType}
           streamStartUrl={mediaSource?.streamStartUrl}
           viewportWidth={viewportWidth}
+          quality={quality}
         />
       )}
       <div className={styles.watchPage}>
