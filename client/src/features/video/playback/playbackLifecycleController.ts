@@ -156,10 +156,10 @@ export class HlsLifecycleController extends HlsLifecycleControllerBase {
         resolve()
       }
       this.resolveReadinessWait = completeWait
-      // resolveReady() only runs from poll()'s success branch below, which has already
-      // re-checked the generation and settling state right before calling it -- there is
-      // no await between those checks and this call, so both would always be redundant here.
-      const resolveReady = () => {
+      // resolveReady() only runs from poll()'s success branch below, which re-checks the
+      // generation and settling state right before calling it -- there is no await between
+      // those checks and this call, so both would always be redundant here.
+      const resolveReady = (playlistUrl: string, audioPlaylistUrl: string | null) => {
         isSettling = true
         this.readinessTimerId = clearTimer(this.readinessTimerId)
         // waitForReadiness() always assigns readinessTimeoutId synchronously before this
@@ -170,7 +170,8 @@ export class HlsLifecycleController extends HlsLifecycleControllerBase {
         this.setSnapshot({
           state: 'ready',
           streamId,
-          playlistUrl: buildHlsPlaylistUrl(streamId, this.playlistBasePath),
+          playlistUrl,
+          ...(audioPlaylistUrl !== null && { audioPlaylistUrl }),
           errorMessage: null,
           snackbarText: null,
         })
@@ -231,7 +232,23 @@ export class HlsLifecycleController extends HlsLifecycleControllerBase {
             return
           }
           if (match.isEnabled) {
-            resolveReady()
+            const playlistUrl = buildHlsPlaylistUrl(streamId, this.playlistBasePath)
+            if (this.repository.findAudioPlaylist === undefined) {
+              resolveReady(playlistUrl, null)
+              return
+            }
+            this.readinessTimerId = clearTimer(this.readinessTimerId)
+            const audioPlaylistUrl = await this.repository.findAudioPlaylist(
+              playlistUrl,
+              this.abortController?.signal,
+            )
+            if (!this.isCurrentGeneration(token)) {
+              completeWait()
+              return
+            }
+            if (!isSettling) {
+              resolveReady(playlistUrl, audioPlaylistUrl)
+            }
             return
           }
           // match found but not enabled yet: still starting server-side, keep waiting.

@@ -194,6 +194,15 @@ start、stop、keep、finalize、lease状態を変更せず、配信終了を待
 readerをstdinへ接続する。非HLSの出力値は`null`である。値が`null`の`%INPUT%`または`%OUTPUT%`と、HLS以外の
 `%streamFileDir%`・`%streamNum%`、ライブ配信の`%SS%`は置換せずcommand内に残す。
 
+#### 複数の画質を持つHLS
+
+一つの`cmd`で複数の画質を同時に変換し、再生側に回線の速さに応じて選ばせることができる。`%OUTPUT%`の代わりに、
+ffmpegの`-master_pl_name stream%streamNum%.m3u8`で親playlistを、`-var_stream_map`と出力先
+`%streamFileDir%/stream%streamNum%-%v.m3u8`で画質ごとの子playlistを作る。ffmpegは全画質の最初のsegmentがそろってから親
+playlistを書くため、準備完了の条件（7章）はそのまま使える。segment名も`stream%streamNum%-`で始め、成果物の削除（8章）の対
+象に含める。品質指定（`-global_quality`など）で変換する場合も、親playlistの`BANDWIDTH`になる`-b:v`を画質ごとに指定する。
+`-var_stream_map`の値が含む空白は`%SPACE%`と書く。音声だけのvariantを加えると、画面側が音声要素の再生に使う。
+
 ## 4. ライブ放送配信
 
 1. チャンネル、形式、画質を検証する。

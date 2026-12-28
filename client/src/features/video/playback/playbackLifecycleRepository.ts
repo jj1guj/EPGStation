@@ -1,3 +1,4 @@
+import { findAudioOnlyPlaylist } from './playbackHlsVariants'
 import {
   isRecord,
   isStreamId,
@@ -14,10 +15,13 @@ interface RawStreamStatus {
 export function createFetchHlsLifecycleRepository({
   streamStartUrl,
   readinessUrl,
+  needsAudioPlaylist = false,
   fetcher = globalThis.fetch.bind(globalThis),
 }: {
   streamStartUrl: string
   readinessUrl: string
+  /** The sound is played by an element of its own. */
+  needsAudioPlaylist?: boolean
   fetcher?: typeof fetch
 }): HlsLifecycleRepository {
   const streamApiBasePath = streamStartUrl.split('/streams/')[0] || './api'
@@ -74,5 +78,16 @@ export function createFetchHlsLifecycleRepository({
         throw new Error('HLS stream stop failed')
       }
     },
+    ...(needsAudioPlaylist && {
+      async findAudioPlaylist(playlistUrl: string, signal?: AbortSignal) {
+        try {
+          const response = await fetcher(playlistUrl, { signal })
+
+          return response.ok ? findAudioOnlyPlaylist(await response.text(), playlistUrl) : null
+        } catch {
+          return null
+        }
+      },
+    }),
   }
 }

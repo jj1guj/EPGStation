@@ -12,6 +12,7 @@ import {
   type HlsLifecycleSnapshot,
   type PlaybackLifecycleMode,
 } from '../playbackLifecycle'
+import { detectIPadPlatform, detectIPhonePlatform } from '../platformDetection'
 import { readSeekSeconds } from '../lib/playbackShellSupport'
 
 export interface PlaybackLifecycleInput {
@@ -45,6 +46,8 @@ export interface PlaybackLifecycleState {
   lifecycleMode: PlaybackLifecycleMode
   lifecycleSnapshot: HlsLifecycleSnapshot
   effectiveMediaUrl: string | undefined
+  /** The sound of `effectiveMediaUrl` alone, when the stream offers it. */
+  audioPlaylistUrl: string | undefined
   directMediaUrl: string | undefined
   activeHlsStartUrl: string | undefined
   activePlaybackStartUrl: string | undefined
@@ -132,7 +135,11 @@ export function usePlaybackLifecycle({
       return null
     }
 
-    return createFetchHlsLifecycleRepository({ streamStartUrl: activeHlsStartUrl, readinessUrl })
+    return createFetchHlsLifecycleRepository({
+      streamStartUrl: activeHlsStartUrl,
+      readinessUrl,
+      needsAudioPlaylist: detectIPhonePlatform() || detectIPadPlatform(),
+    })
   }, [activeHlsStartUrl, lifecycleMode, readinessUrl])
 
   useEffect(() => {
@@ -202,6 +209,7 @@ export function usePlaybackLifecycle({
     lifecycleMode,
     lifecycleSnapshot,
     effectiveMediaUrl,
+    audioPlaylistUrl: lifecycleSnapshot.audioPlaylistUrl,
     directMediaUrl,
     activeHlsStartUrl,
     activePlaybackStartUrl,

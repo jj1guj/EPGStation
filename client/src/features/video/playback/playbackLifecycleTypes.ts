@@ -20,6 +20,8 @@ export interface HlsLifecycleRepository {
   fetchStreams(signal?: AbortSignal): Promise<readonly HlsStreamStatus[]>
   keep(streamId: HlsStreamId): Promise<void>
   stop(streamId: HlsStreamId): Promise<void>
+  /** The playlist that carries the sound alone, null when the stream has none. Never rejects. */
+  findAudioPlaylist?(playlistUrl: string, signal?: AbortSignal): Promise<string | null>
 }
 
 export type HlsLifecycleState = 'idle' | 'starting' | 'waiting' | 'ready' | 'error' | 'stopped'
@@ -28,6 +30,8 @@ export interface HlsLifecycleSnapshot {
   state: HlsLifecycleState
   streamId: HlsStreamId | null
   playlistUrl?: string
+  /** Set when the stream also offers its sound alone. */
+  audioPlaylistUrl?: string
   errorMessage: string | null
   snackbarText: string | null
 }

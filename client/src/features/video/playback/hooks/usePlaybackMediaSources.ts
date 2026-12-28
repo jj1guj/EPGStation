@@ -2,6 +2,7 @@ import type { MutableRefObject } from 'react'
 import { useEffect, useRef } from 'react'
 import Hls from 'hls.js'
 import Mpegts from 'mpegts.js'
+import { attachHlsBandwidth, readHlsBandwidth } from '../playbackHlsBandwidth'
 import { attachHlsRecovery } from '../playbackHlsRecovery'
 import type { PlaybackSubtitleAdapter } from '../playbackSubtitle'
 import {
@@ -36,13 +37,15 @@ export function usePlaybackMediaSources({
       return
     }
 
-    const hls = new Hls()
+    // Starts at a quality this connection is likely to carry (requirements.md 3.15).
+    const hls = new Hls({ abrEwmaDefaultEstimate: readHlsBandwidth() })
     hlsPlayerRef.current = hls
     const detachSubtitleBridge = attachHlsSubtitleMetadataBridge({
       hls: hls as unknown as HlsMetadataEventSource,
       getSubtitleAdapter: () => subtitleAdapterRef.current,
     })
     const detachRecovery = attachHlsRecovery(hls, video)
+    attachHlsBandwidth(hls)
     hls.attachMedia(video)
     hls.loadSource(effectiveMediaUrl)
     hls.once(Hls.Events.MANIFEST_PARSED, () => {

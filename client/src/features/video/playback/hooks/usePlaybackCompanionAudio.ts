@@ -16,6 +16,7 @@ export interface PlaybackCompanionAudioInput {
   kind: string
   lifecycleMode: PlaybackLifecycleMode
   effectiveMediaUrl: string | undefined
+  audioPlaylistUrl: string | undefined
   usesHlsJsMediaSource: boolean
   videoRef: MutableRefObject<HTMLVideoElement | null>
   hlsPlayerRef: MutableRefObject<HlsTimelineSource | null>
@@ -35,6 +36,7 @@ export function usePlaybackCompanionAudio({
   kind,
   lifecycleMode,
   effectiveMediaUrl,
+  audioPlaylistUrl,
   usesHlsJsMediaSource,
   videoRef,
   hlsPlayerRef,
@@ -87,7 +89,7 @@ export function usePlaybackCompanionAudio({
       console.warn('background audio is unavailable', audio.error)
       setUnavailableUrl(effectiveMediaUrl)
     }
-    let audioUrl = effectiveMediaUrl
+    let audioUrl = audioPlaylistUrl ?? effectiveMediaUrl
     let companion: PlaybackCompanion
     if (lifecycleMode === 'direct-video') {
       const audioOnlyUrl = resolveAudioOnlyUrl(effectiveMediaUrl)
@@ -132,7 +134,16 @@ export function usePlaybackCompanionAudio({
       audio.removeAttribute('src')
       audio.load()
     }
-  }, [companionRef, effectiveMediaUrl, hlsPlayerRef, isActive, kind, lifecycleMode, videoRef])
+  }, [
+    audioPlaylistUrl,
+    companionRef,
+    effectiveMediaUrl,
+    hlsPlayerRef,
+    isActive,
+    kind,
+    lifecycleMode,
+    videoRef,
+  ])
 
   return { audioRef, isAudioMounted, isActive, isWaiting }
 }

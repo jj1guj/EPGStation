@@ -269,6 +269,7 @@ export function PlaybackPlayerContainer({
     kind,
     lifecycleMode,
     effectiveMediaUrl,
+    audioPlaylistUrl: lifecycle.audioPlaylistUrl,
     usesHlsJsMediaSource: lifecycle.usesHlsJsMediaSource,
     videoRef,
     hlsPlayerRef,

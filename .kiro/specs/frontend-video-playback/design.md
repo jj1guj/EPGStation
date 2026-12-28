@@ -145,6 +145,8 @@ client/src/
 - `hooks/usePlaybackMediaSession.ts` — 音声要素で再生している間の Media Session（要求 6 の 8）。
 - `recordedPlaybackPositions.ts` / `hooks/useRecordedPlaybackPosition.ts` / `components/ResumeNotice.tsx` — 録画の続きからの再生（要求 7）。順に、`localStorage` の読み書きと変更の通知、開始位置への seek と保存のタイミング、`最初から再生` の表示を持つ。再生画面の page が開始位置を 1 回だけ読み、recorded streaming の `ss` と player に渡す。
 - `playbackHlsRecovery.ts` — hls.js の再生が止まったまま戻らない状態の検出と復帰（10c）。hls.js 自身は、data が途切れずに続いている場合の停止と fatal error からは復帰せず、壊れた fragment は読み直し続ける。
+- `playbackHlsVariants.ts` — master playlist から音声だけの variant を探す（要求 6 の 1）。iPhone・iPad では、HLS lifecycle が ready になる前に master playlist を読み、`audioPlaylistUrl` として渡す。
+- `playbackHlsBandwidth.ts` — 測った回線の速さの読み書き（要求 3 の 15）。最初の fragment が打ち切られたときの画質の指定もここで行う。hls.js は fragment を一つも読み込んでいない間、画質を選び直しても最初に選んだものを返し、同じ画質を打ち切っては読み直し続けることがあるためである。
 - `platformDetection.ts` — mobile platform 判定（`detectMobilePlatform`）、iPhone 判定（`detectIPhonePlatform`）、iPad 判定（`detectIPadPlatform`）。
 - `recordedWatchRequests.ts` — 録画済み watch 情報の query key。
 - `index.ts` — 他 feature が使う公開 export。
