@@ -55,8 +55,10 @@ export function usePlaybackMediaSources({
     // Starts at a quality this connection is likely to carry (requirements.md 3.15).
     const hls = new Hls({
       abrEwmaDefaultEstimate: readHlsBandwidth(),
-      // Plays a fragment while it is still arriving, instead of after its last byte.
-      progressive: true,
+      // Whole fragments only: handed over in pieces, a first keyframe that does not fit in the
+      // first piece counts as missing, and hls.js loads the fragment before it as well
+      // (requirements.md 3.16).
+      progressive: false,
       ...(isRecorded && RECORDED_BUFFER),
     })
     hlsPlayerRef.current = hls
