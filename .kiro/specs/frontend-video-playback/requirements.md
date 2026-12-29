@@ -174,3 +174,13 @@ Video playback は live watch、recorded direct watch、recorded streaming watch
 3. 別の画質を選ぶと、一覧を閉じ、同じ channel または録画と再生方式のまま、選んだ画質（`mode`）の route へ履歴を増やさずに移り、stream を開き直す。player は作り直さず、fullscreen の状態を保つ。現在の画質を選んだときは一覧を閉じるだけとする。
 4. recorded streaming では、切り替える直前の再生位置から新しい画質を再生する。要求 7 の保存位置と 3 秒の巻き戻しは使わず、`最初から再生` も表示しない。
 5. 選んだ画質は、次に stream 選択 dialog を開いたときの初期値として保存する（live は `OnAirSelectStreamSetting`、recorded は `RecordedSelectStreamSetting` の `type` と `mode`）。
+
+### 要求 9: 再生中の解像度の表示
+
+**目的:** ユーザーとして、回線の速さに合わせて画質が変わる再生で、今どの解像度で見ているかを知りたい。
+
+#### 受け入れ条件
+
+1. live と録画（recorded direct と recorded streaming）の再生中、`<video>` が映像の大きさを持っている間、EPGStation フロントエンドは player の左上に、映像の高さを `<高さ>p`（例: `1080p`、`720p`、`480p`）で表示する。映像の大きさが分からない間（高さが 0）は表示しない。
+2. 映像の大きさが変わったとき（hls.js や iOS の HLS が画質を切り替えたとき、stream を開き直したとき）、表示を新しい高さに替える。
+3. 表示は controls の表示・非表示にかかわらず出し続け、fullscreen（container fullscreen と CSS の非 native fallback のどちらでも）の間も player の中に表示する。表示は player の操作を妨げない（pointer の event を受けない）。

@@ -24,6 +24,7 @@ import { usePlaybackLifecycle } from './hooks/usePlaybackLifecycle'
 import { usePlaybackMediaElement } from './hooks/usePlaybackMediaElement'
 import { usePlaybackMediaSession } from './hooks/usePlaybackMediaSession'
 import { usePlaybackMediaSources } from './hooks/usePlaybackMediaSources'
+import { usePlaybackResolution } from './hooks/usePlaybackResolution'
 import { usePlaybackSeek } from './hooks/usePlaybackSeek'
 import { usePlaybackSubtitles } from './hooks/usePlaybackSubtitles'
 import { usePlaybackVideoEvents } from './hooks/usePlaybackVideoEvents'
@@ -143,6 +144,7 @@ export function PlaybackPlayerContainer({
   const isSubtitleRendererMounted =
     sourceKind === 'hls-stream' || streamingType === 'hls' || streamingType === 'm2tsll'
   const isMobilePlatform = useMemo(() => detectMobilePlatform(), [])
+  const resolutionLabel = usePlaybackResolution(videoRef, hasMountedVideoElement)
   const fullscreen = usePlaybackFullscreen({ playerRef, videoRef, hasMountedVideoElement })
   const areControlsBlocked = areControlsSuppressed || media.areControlsWaitingForCanPlay
   const controls = usePlaybackControlsVisibility({
@@ -379,6 +381,11 @@ export function PlaybackPlayerContainer({
             : undefined)}
         />
       ) : undefined}
+      {resolutionLabel === null ? undefined : (
+        <div className={styles.resolutionLabel} data-testid="playback-resolution">
+          {resolutionLabel}
+        </div>
+      )}
       {isPlayerLoading || isCompanionWaiting ? (
         <div
           aria-label="読み込み中"

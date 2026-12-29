@@ -143,6 +143,7 @@ client/src/
 - `playbackLiveTimeline.ts` — live HLS の `<video>` と音声要素の時刻の対応（要求 6 の 5）。`RecordedCompanionAudio` に `getAudioOffset` として渡す。
 - `playbackDriftCorrector.ts` — recorded HLS で、音声要素に対する `<video>` のずれを、映像が止まる回数を最小にして直す規則（要求 6 の 4）。`CompanionAudio` が 250ms ごとにずれを渡す。
 - `hooks/usePlaybackWakeLock.ts` — 音声要素で再生している間の画面の点灯維持（要求 6 の 12）。
+- `hooks/usePlaybackResolution.ts` — 再生中の解像度の表示（要求 9）。`<video>` の `videoHeight` を `loadedmetadata`・`resize`・`emptied` のたびに読み直す。hls.js と iOS の HLS は、画質を切り替えて映像の大きさが変わると `resize` を出す。
 - `hooks/usePlaybackMediaSession.ts` — 音声要素で再生している間の Media Session（要求 6 の 8）。
 - `recordedPlaybackPositions.ts` / `hooks/useRecordedPlaybackPosition.ts` / `components/ResumeNotice.tsx` — 録画の続きからの再生（要求 7）。順に、`localStorage` の読み書きと変更の通知、開始位置への seek と保存のタイミング、`最初から再生` の表示を持つ。再生画面の page が開始位置を 1 回だけ読み、recorded streaming の `ss` と player に渡す。
 - `playbackHlsRecovery.ts` — hls.js の再生が止まったまま戻らない状態の検出と復帰（10c）。hls.js 自身は、data が途切れずに続いている場合の停止と fatal error からは復帰せず、壊れた fragment は読み直し続ける。
