@@ -3,6 +3,7 @@ import { useEffect, useRef } from 'react'
 import Hls from 'hls.js'
 import Mpegts from 'mpegts.js'
 import { attachHlsBandwidth, readHlsBandwidth } from '../playbackHlsBandwidth'
+import { GrowingPlaylistLoader } from '../playbackHlsPlaylist'
 import { attachHlsRecovery } from '../playbackHlsRecovery'
 import type { PlaybackSubtitleAdapter } from '../playbackSubtitle'
 import {
@@ -13,10 +14,12 @@ import {
 
 /**
  * A recording keeps minutes of what comes next, so that a slow moment of the connection does not
- * stop it. The server writes its playlist while it converts, so the start has to be given.
+ * stop it. The server writes its playlist while it converts, so the start has to be given, and
+ * the playlist is read again often enough to find what has been converted (requirements.md 3.17).
  */
 const RECORDED_BUFFER = {
   startPosition: 0,
+  pLoader: GrowingPlaylistLoader,
   maxBufferLength: 180,
   maxMaxBufferLength: 600,
   maxBufferSize: 200 * 1000 * 1000,

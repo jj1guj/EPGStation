@@ -1,7 +1,11 @@
 import { renderHook } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type Hls from 'hls.js'
+import Hls, { type LoaderCallbacks, type PlaylistLoaderContext } from 'hls.js'
 import { usePlaybackMediaSources } from '@/features/video/playback/hooks/usePlaybackMediaSources'
+import {
+  GrowingPlaylistLoader,
+  shortenGrowingPlaylistReload,
+} from '@/features/video/playback/playbackHlsPlaylist'
 
 function renderHls(isRecorded: boolean): Hls {
   const video = document.createElement('video')
@@ -38,5 +42,87 @@ describe('hls.js settings', () => {
     const hls = renderHls(isRecorded)
 
     expect(hls.config.progressive).toBe(false)
+  })
+
+  it('[AC 3.17] reads a recording playlist through its own loader, and a live one through the default', () => {
+    expect(renderHls(true).config.pLoader).toBeDefined()
+    expect(renderHls(false).config.pLoader).toBeUndefined()
+  })
+})
+
+const growing = [
+  '#EXTM3U',
+  '#EXT-X-VERSION:3',
+  '#EXT-X-TARGETDURATION:9',
+  '#EXT-X-MEDIA-SEQUENCE:0',
+  '#EXTINF:8.541867,',
+  'stream1-1080p-000000000.ts',
+  '',
+].join('\n')
+
+describe('playlist reload of a recording that is being converted', () => {
+  it('[AC 3.17] makes a playlist without an end be read again every 2 seconds', () => {
+    expect(shortenGrowingPlaylistReload(growing)).toBe(
+      growing.replace('#EXT-X-TARGETDURATION:9', '#EXT-X-TARGETDURATION:2'),
+    )
+  })
+
+  it('[AC 3.17] leaves a playlist that has its end as it is', () => {
+    const ended = `${growing}#EXT-X-ENDLIST\n`
+
+    expect(shortenGrowingPlaylistReload(ended)).toBe(ended)
+  })
+
+  it('[AC 3.17] leaves a master playlist as it is', () => {
+    const master = '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=6000000\nstream1-1080p.m3u8\n'
+
+    expect(shortenGrowingPlaylistReload(master)).toBe(master)
+  })
+
+  it('[AC 3.17] does not lengthen a target duration that is already short', () => {
+    const short = growing.replace('#EXT-X-TARGETDURATION:9', '#EXT-X-TARGETDURATION:1')
+
+    expect(shortenGrowingPlaylistReload(short)).toBe(short)
+  })
+})
+
+describe('playlist loader of a recording', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it('[AC 3.17] hands hls.js the loaded playlist with the shortened target duration', () => {
+    vi.spyOn(Hls.DefaultConfig.loader.prototype, 'load').mockImplementation(
+      (...args: unknown[]) => {
+        const [context, , callbacks] = args as [
+          PlaylistLoaderContext,
+          unknown,
+          LoaderCallbacks<PlaylistLoaderContext>,
+        ]
+        callbacks.onSuccess(
+          { url: context.url, data: growing },
+          new Hls.DefaultConfig.loader(Hls.DefaultConfig).stats,
+          context,
+          null,
+        )
+      },
+    )
+    const onSuccess = vi.fn()
+    const context = { url: 'stream1-1080p.m3u8' } as PlaylistLoaderContext
+    const loader = new GrowingPlaylistLoader(Hls.DefaultConfig)
+
+    loader.load(
+      context,
+      {} as never,
+      { onSuccess } as unknown as LoaderCallbacks<PlaylistLoaderContext>,
+    )
+
+    expect(onSuccess).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.stringContaining('#EXT-X-TARGETDURATION:2') }),
+      expect.anything(),
+      context,
+      null,
+    )
+    expect(loader.context).toBe(context)
   })
 })
