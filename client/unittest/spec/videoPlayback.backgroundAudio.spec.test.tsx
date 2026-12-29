@@ -49,6 +49,26 @@ describe('background playback on iPhone and iPad', () => {
     expect(audio.muted).toBe(false)
   })
 
+  it('[AC 7.4] loads the sound from the saved position too', () => {
+    const { container } = render(
+      <PlaybackPlayerContainer
+        kind="recorded-direct"
+        mediaUrl="./api/videos/1"
+        sourceKind="direct-video"
+        recordedTarget={{
+          videoFileId: 1,
+          recordedId: 1,
+          path: '/recorded/watch?videoId=1',
+          resumeSeconds: 600,
+          showsResumeNotice: true,
+        }}
+      />,
+    )
+    const { audio, video } = elements(container)
+    expect(video).toHaveAttribute('src', './api/videos/1#t=600')
+    expect(audio).toHaveAttribute('src', './api/videos/1/audio#t=600')
+  })
+
   it('[AC 6.1] keeps a single video element elsewhere', () => {
     vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (Windows NT 10.0)')
     const { audio, video } = elements(renderRecorded().container)

@@ -11,6 +11,7 @@ import { resolveLiveDelay } from './playbackLiveWindow'
 import { resolveSubtitleRendererContract } from './playbackSettings'
 import type { PlaybackSubtitleAdapter } from './playbackSubtitle'
 import { detectMobilePlatform } from './platformDetection'
+import { withStartFragment } from './lib/playbackShellSupport'
 import { PlaybackControlsOverlay } from './components/PlaybackControlsOverlay'
 import { PlaybackVideoElement } from './components/PlaybackVideoElement'
 import { ResumeNotice } from './components/ResumeNotice'
@@ -132,6 +133,9 @@ export function PlaybackPlayerContainer({
     onSnackbar,
   })
   const { lifecycleMode, lifecycleSnapshot, effectiveMediaUrl } = lifecycle
+  // A recording played directly is loaded from where it was left (requirements.md 7.4).
+  const directStartSeconds =
+    lifecycleMode === 'direct-video' ? (recordedTarget?.resumeSeconds ?? null) : null
   const media = usePlaybackMediaElement({
     kind,
     videoRef,
@@ -250,6 +254,9 @@ export function PlaybackPlayerContainer({
   const position = useRecordedPlaybackPosition({
     target: recordedTarget,
     startsAtPosition: kind === 'recorded-streaming',
+    ...(directStartSeconds !== null && {
+      readFragmentStart: () => videoRef.current?.currentTime ?? 0,
+    }),
     isInProgressRecording,
     currentTime: media.currentTime,
     duration: media.effectiveDuration,
@@ -292,6 +299,7 @@ export function PlaybackPlayerContainer({
     effectiveMediaUrl,
     audioPlaylistUrl: lifecycle.audioPlaylistUrl,
     usesHlsJsMediaSource: lifecycle.usesHlsJsMediaSource,
+    startSeconds: directStartSeconds,
     videoRef,
     hlsPlayerRef,
     companionRef,
@@ -365,7 +373,7 @@ export function PlaybackPlayerContainer({
     >
       <PlaybackVideoElement
         assignVideoRef={assignVideoRef}
-        src={lifecycle.videoElementSrc}
+        src={withStartFragment(lifecycle.videoElementSrc, directStartSeconds)}
         {...videoEvents}
         {...(isCompanionActive ? SILENT_VIDEO_EVENTS : undefined)}
         onLoadedMetadata={() => {

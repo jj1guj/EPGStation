@@ -1,6 +1,7 @@
 import type { MutableRefObject } from 'react'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { CompanionAudio } from '../playbackCompanionAudio'
+import { withStartFragment } from '../lib/playbackShellSupport'
 import type { PlaybackLifecycleMode } from '../playbackLifecycle'
 import { resolveLiveAudioOffset, type HlsTimelineSource } from '../playbackLiveTimeline'
 import {
@@ -19,6 +20,8 @@ export interface PlaybackCompanionAudioInput {
   effectiveMediaUrl: string | undefined
   audioPlaylistUrl: string | undefined
   usesHlsJsMediaSource: boolean
+  /** Where a recording played directly is loaded from (requirements.md 7.4). */
+  startSeconds?: number | null
   videoRef: MutableRefObject<HTMLVideoElement | null>
   hlsPlayerRef: MutableRefObject<HlsTimelineSource | null>
   companionRef: MutableRefObject<PlaybackCompanion | null>
@@ -39,6 +42,7 @@ export function usePlaybackCompanionAudio({
   effectiveMediaUrl,
   audioPlaylistUrl,
   usesHlsJsMediaSource,
+  startSeconds = null,
   videoRef,
   hlsPlayerRef,
   companionRef,
@@ -94,7 +98,7 @@ export function usePlaybackCompanionAudio({
     let companion: PlaybackCompanion
     if (lifecycleMode === 'direct-video') {
       const audioOnlyUrl = resolveAudioOnlyUrl(effectiveMediaUrl)
-      audioUrl = audioOnlyUrl ?? effectiveMediaUrl
+      audioUrl = withStartFragment(audioOnlyUrl ?? effectiveMediaUrl, startSeconds)
       let isAudioOnly = audioOnlyUrl !== null
       const recorded = new RecordedCompanionAudio({
         ...common,
@@ -107,7 +111,7 @@ export function usePlaybackCompanionAudio({
           const wasPlaying = !audio.paused || !video.paused
           if (isAudioOnly) {
             isAudioOnly = false
-            audio.src = effectiveMediaUrl
+            audio.src = withStartFragment(effectiveMediaUrl, startSeconds)
             if (wasPlaying) {
               recorded.restart()
             }
@@ -159,6 +163,7 @@ export function usePlaybackCompanionAudio({
     isActive,
     kind,
     lifecycleMode,
+    startSeconds,
     videoRef,
   ])
 

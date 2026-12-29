@@ -10,6 +10,14 @@ export function detectOrientationLockSupport(): boolean {
   return getLockableOrientation()?.lock !== undefined
 }
 
+/**
+ * The URL with a Media Fragment that makes the browser load and play it from `seconds`
+ * (requirements.md 7.4), or the URL itself without a start.
+ */
+export function withStartFragment<T extends string | undefined>(url: T, seconds: number | null): T {
+  return (url === undefined || seconds === null ? url : `${url}#t=${String(seconds)}`) as T
+}
+
 export function readSeekSeconds(url: string): number {
   const parsed = new URL(url, 'http://epgstation.invalid')
   const value = Number(parsed.searchParams.get('ss') ?? 0)

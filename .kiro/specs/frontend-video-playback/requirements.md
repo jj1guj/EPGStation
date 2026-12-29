@@ -159,7 +159,7 @@ Video playback は live watch、recorded direct watch、recorded streaming watch
 1. 録画（recorded direct と recorded streaming）の再生中、EPGStation フロントエンドは video file ごとの再生位置を browser の `localStorage`（key `RecordedPlaybackPositions`）に保存する。保存は、再生位置が前の保存から 5 秒以上動いたとき（seek を含む）、一時停止したとき、page が hidden になったとき、`pagehide` のとき、再生画面を離れたときに行う。iOS は app の終了を通知しないことがあるため、再生中の保存だけで失う範囲を 5 秒程度に収める。バックグラウンド再生中は音声要素の位置を保存する。
 2. 再生を始めてから位置が 1 秒を超えて動くまでと、seek bar の drag 中は保存しない。live は保存しない。
 3. 再生位置が 30 秒未満の場合、または総尺が確定していて残りが 60 秒未満の場合は、保存済みの位置を消す。録画中の番組は総尺が伸びるため、残り時間では消さない。保存は 200 件までとし、超えた分は更新の古い順に消す。
-4. 保存済みの位置がある録画を開いたとき、EPGStation フロントエンドは保存位置の 3 秒前から再生する。recorded direct は metadata の読み込み後に seek し、recorded streaming は stream を `ss=<seconds>` 付きで開始する。
+4. 保存済みの位置がある録画を開いたとき、EPGStation フロントエンドは保存位置の 3 秒前から再生する。recorded direct は `<video>` と音声要素（要求 6）の URL に Media Fragments の `#t=<seconds>` を付け、その位置から読み込ませる。metadata を読んでから seek すると、iOS は先頭の映像を読み込んで表示してから読み直すため、続きからの再生が遅れる。`#t` に従わない browser のため、metadata の読み込み後に `<video>` の位置が開始位置から 1 秒を超えて離れていれば seek する。recorded streaming は stream を `ss=<seconds>` 付きで開始する。
 5. 4 で途中から再生したとき、player の上端に再生を始めた位置と `最初から再生` button を表示する。button は先頭へ seek する。表示は、button を押したとき、または再生が始まって 8 秒たったときに消す。
 6. 保存する内容は video file ID、recorded ID、再生位置、総尺、更新時刻、再生画面の path とし、番組名は含めない。`localStorage` が使えない場合と保存内容が壊れている場合は、保存済みの位置が無いものとして扱い、再生を妨げない。
 7. 続きを見られる録画の Dashboard での表示は `frontend-dashboard` の要求 1 の 11 に従う。

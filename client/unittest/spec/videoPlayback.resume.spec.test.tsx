@@ -74,6 +74,42 @@ describe('resuming a recording', () => {
     expect(screen.queryByTestId('playback-resume-notice')).toBeNull()
   })
 
+  it('[AC 7.4] loads a recording played directly from the saved position', async () => {
+    saveAt(603)
+    renderPlayback({ hash: DIRECT })
+    await findPlayer()
+    expect(getVideo().getAttribute('src')).toMatch(/\/videos\/201#t=600$/)
+  })
+
+  it('[AC 7.4] does not seek when the browser has started at the fragment', async () => {
+    saveAt(603)
+    renderPlayback({ hash: DIRECT })
+    await findPlayer()
+    const video = getVideo()
+    const seeks: number[] = []
+    let time = 600.2
+    Object.defineProperty(video, 'currentTime', {
+      configurable: true,
+      get: () => time,
+      set: (value: number) => {
+        seeks.push(value)
+        time = value
+      },
+    })
+    setVideoDuration(video, 1800)
+    act(() => {
+      fireEvent.loadedMetadata(video)
+    })
+    expect(seeks).toEqual([])
+    expect(screen.getByTestId('playback-resume-notice')).toHaveTextContent('10:00 から再生')
+  })
+
+  it('[AC 7.4] loads a recording without a saved position from its start', async () => {
+    renderPlayback({ hash: DIRECT })
+    await findPlayer()
+    expect(getVideo().getAttribute('src')).toMatch(/\/videos\/201$/)
+  })
+
   it('[AC 7.4] seeks only once', async () => {
     saveAt(603)
     const video = await open(DIRECT)

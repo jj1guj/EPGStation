@@ -15,6 +15,8 @@ export interface RecordedPlaybackTarget {
 const SAVE_STEP_SECONDS = 5
 const STARTED_SECONDS = 1
 const NOTICE_MS = 8000
+/** How far from a Media Fragment's start the media may be and still count as started there. */
+const FRAGMENT_TOLERANCE_SECONDS = 1
 
 /**
  * Reads the saved position once, when the recording is opened, or takes the position a switch of
@@ -54,6 +56,11 @@ export interface RecordedPlaybackPositionInput {
   target: RecordedPlaybackTarget | undefined
   /** The stream itself starts at the position (`ss`). */
   startsAtPosition: boolean
+  /**
+   * The media URL carries the position as a Media Fragment; this reads where the media has started,
+   * to seek in a browser that does not follow it.
+   */
+  readFragmentStart?: () => number
   isInProgressRecording: boolean
   currentTime: number
   duration: number
@@ -147,7 +154,12 @@ export function useRecordedPlaybackPosition(input: RecordedPlaybackPositionInput
     if (target.showsResumeNotice) {
       setNoticeTarget(target)
     }
-    if (startsAtPosition) {
+    const { readFragmentStart } = input
+    if (
+      startsAtPosition ||
+      (readFragmentStart !== undefined &&
+        Math.abs(readFragmentStart() - target.resumeSeconds) <= FRAGMENT_TOLERANCE_SECONDS)
+    ) {
       setCurrentTime(target.resumeSeconds)
     } else {
       seekTo(target.resumeSeconds)
