@@ -31,7 +31,7 @@ export class HlsLifecycleControllerBase {
 
   constructor({
     repository,
-    readinessPollMs = 1000,
+    readinessPollMs = 200,
     // Safety net only: /api/streams distinguishes "still starting" (isEnabled: false,
     // streamId present) from "failed/stopped" (streamId absent) -- see
     // playbackLifecycleController.ts waitForReadiness(). A present-but-disabled stream is

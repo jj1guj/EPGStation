@@ -147,6 +147,7 @@ client/src/
 - `recordedPlaybackPositions.ts` / `hooks/useRecordedPlaybackPosition.ts` / `components/ResumeNotice.tsx` — 録画の続きからの再生（要求 7）。順に、`localStorage` の読み書きと変更の通知、開始位置への seek と保存のタイミング、`最初から再生` の表示を持つ。再生画面の page が開始位置を 1 回だけ読み、recorded streaming の `ss` と player に渡す。
 - `playbackHlsRecovery.ts` — hls.js の再生が止まったまま戻らない状態の検出と復帰（10c）。hls.js 自身は、data が途切れずに続いている場合の停止と fatal error からは復帰せず、壊れた fragment は読み直し続ける。
 - `playbackHlsVariants.ts` — master playlist から音声だけの variant を探す（要求 6 の 1）。iPhone・iPad では、HLS lifecycle が ready になる前に master playlist を読み、`audioPlaylistUrl` として渡す。
+- `hooks/usePlaybackMediaSources.ts` — hls.js と mpegts.js の作成と破棄。hls.js の設定（要求 3 の 16）もここで決める。録画の HLS の playlist は変換中は `#EXT-X-ENDLIST` を持たず、hls.js は live と見なして最新の近くから始めようとするため、`startPosition: 0` を渡す。
 - `playbackHlsBandwidth.ts` — 測った回線の速さの読み書き（要求 3 の 15）。最初の fragment が打ち切られたときの画質の指定もここで行う。hls.js は fragment を一つも読み込んでいない間、画質を選び直しても最初に選んだものを返し、同じ画質を打ち切っては読み直し続けることがあるためである。
 - `platformDetection.ts` — mobile platform 判定（`detectMobilePlatform`）、iPhone 判定（`detectIPhonePlatform`）、iPad 判定（`detectIPadPlatform`）。
 - `recordedWatchRequests.ts` — 録画済み watch 情報の query key。
@@ -399,7 +400,7 @@ result だけを共有する。
   - 対象 stream が見つかり `isEnabled` → ready として readiness wait を完了する。
   - 対象 stream が見つかるが `isEnabled: false`（server 側で起動処理継続中） → 失敗と見なさず
     poll を継続する。
-  readiness polling の interval は 1000ms（`readinessPollMs` 既定値）。`readinessTimeoutMs`
+  readiness polling の interval は 200ms（`readinessPollMs` 既定値）。前の poll の応答を待ってから次を予約し、遅い回線でも request を重ねない。server は 100ms ごとに準備を確認するため、これより長い interval はそのまま再生開始の待ちになる。`readinessTimeoutMs`
   （既定値 `1800000`＝30 分）は、上記のいずれの状態にも該当しない状況が起き得た場合に無限待ちを
   避けるための safety net であり、意図された打ち切り値ではない（server は `isEnabled: false` の
   stream に対して独自の timeout を課さないため、他の 2 状態だけでは待ち続ける可能性を安全側に

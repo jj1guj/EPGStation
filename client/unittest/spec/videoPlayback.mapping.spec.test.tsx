@@ -214,7 +214,8 @@ describe('Video playback requirement 2: direct and streaming player mapping', ()
     // readiness behavior and its regression coverage apply to both. This mirrors the recorded-route tests in videoPlayback.lifecycle.spec.test.tsx
     // for the live route specifically.
     vi.useFakeTimers()
-    const { calls } = mockHlsFetch({ streamId: 91, enabled: false, disappearsAfterPolls: 40 })
+    // About 40 seconds of polls at the 200ms interval.
+    const { calls } = mockHlsFetch({ streamId: 91, enabled: false, disappearsAfterPolls: 200 })
 
     renderPlayback({
       hash: '/#/onair/watch?type=hls&channel=10&mode=0',

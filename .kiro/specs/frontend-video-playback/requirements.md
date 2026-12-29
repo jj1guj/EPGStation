@@ -71,6 +71,7 @@ Video playback は live watch、recorded direct watch、recorded streaming watch
 13. in-progress recording の recorded streaming では、duration が確定しない間も `/videos/:videoFileId/duration` の取得値に取得後経過秒を加えた推定総尺を使い、synthetic 1 秒 timeupdate ごとに current time / duration display と seek max を更新する。録画中の time display が `00:00/10:00` などの固定総尺で止まり続ける状態を禁止する。
 14. live M2TS-LL は origin を含む absolute media URL を mpegts.js に渡す。sub directory 配下で動作する場合も `/api/streams/live/:channelId/m2tsll?mode=<mode>` を origin + sub directory で解決し、relative URL のまま渡してはならない。
 15. HLS の playlist が複数の画質を持つとき、hls.js が回線の速さに合わせて画質を選ぶ。再生を始める画質は、前回の HLS 再生で測った回線の速さ（`localStorage` の key `HlsBandwidthEstimate`、bit/s）から選び、記録が無ければ 5 Mbps とみなす。速さは fragment を読み込むたびに保存する。最初の fragment の読み込みが遅くて打ち切られたときは、最低の画質から始める。
+16. hls.js は fragment を受け取りながら再生へ回し（`progressive`）、fragment の最後まで届くのを待たずに再生を始める。録画の HLS は 180 秒先まで（最大 200MB）読み込み、再生済みの部分は 90 秒まで残す。server は録画の playlist を変換しながら書き足すため、playlist の先頭（`startPosition: 0`）から再生を始める。
 
 ### 要求 4: subtitle と player setting
 

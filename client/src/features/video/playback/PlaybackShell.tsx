@@ -158,6 +158,7 @@ export function PlaybackPlayerContainer({
     effectiveMediaUrl,
     usesHlsJsMediaSource: lifecycle.usesHlsJsMediaSource,
     usesMpegtsMediaSource: lifecycle.usesMpegtsMediaSource,
+    isRecorded: kind !== 'live',
   })
   const isLiveHls = kind === 'live' && lifecycleMode === 'hls-api'
   const liveWindow = useLiveSeekWindow({

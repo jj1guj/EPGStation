@@ -11,12 +11,26 @@ import {
   type HlsMetadataEventSource,
 } from '../playbackStreamMetadata'
 
+/**
+ * A recording keeps minutes of what comes next, so that a slow moment of the connection does not
+ * stop it. The server writes its playlist while it converts, so the start has to be given.
+ */
+const RECORDED_BUFFER = {
+  startPosition: 0,
+  maxBufferLength: 180,
+  maxMaxBufferLength: 600,
+  maxBufferSize: 200 * 1000 * 1000,
+  backBufferLength: 90,
+}
+
 export interface PlaybackMediaSourcesInput {
   videoRef: MutableRefObject<HTMLVideoElement | null>
   subtitleAdapterRef: MutableRefObject<PlaybackSubtitleAdapter | null>
   effectiveMediaUrl: string | undefined
   usesHlsJsMediaSource: boolean
   usesMpegtsMediaSource: boolean
+  /** A recording: loaded far ahead, from its start. */
+  isRecorded?: boolean
 }
 
 export function usePlaybackMediaSources({
@@ -25,6 +39,7 @@ export function usePlaybackMediaSources({
   effectiveMediaUrl,
   usesHlsJsMediaSource,
   usesMpegtsMediaSource,
+  isRecorded = false,
 }: PlaybackMediaSourcesInput) {
   const hlsPlayerRef = useRef<Hls | null>(null)
   const mpegtsPlayerRef = useRef<ReturnType<typeof Mpegts.createPlayer> | null>(null)
@@ -38,7 +53,12 @@ export function usePlaybackMediaSources({
     }
 
     // Starts at a quality this connection is likely to carry (requirements.md 3.15).
-    const hls = new Hls({ abrEwmaDefaultEstimate: readHlsBandwidth() })
+    const hls = new Hls({
+      abrEwmaDefaultEstimate: readHlsBandwidth(),
+      // Plays a fragment while it is still arriving, instead of after its last byte.
+      progressive: true,
+      ...(isRecorded && RECORDED_BUFFER),
+    })
     hlsPlayerRef.current = hls
     const detachSubtitleBridge = attachHlsSubtitleMetadataBridge({
       hls: hls as unknown as HlsMetadataEventSource,
@@ -63,7 +83,7 @@ export function usePlaybackMediaSources({
       // always still this closure's own `hls` here.
       hlsPlayerRef.current = null
     }
-  }, [effectiveMediaUrl, subtitleAdapterRef, usesHlsJsMediaSource, videoRef])
+  }, [effectiveMediaUrl, isRecorded, subtitleAdapterRef, usesHlsJsMediaSource, videoRef])
 
   useEffect(() => {
     const video = videoRef.current

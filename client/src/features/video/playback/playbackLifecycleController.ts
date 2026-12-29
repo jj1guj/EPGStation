@@ -257,9 +257,22 @@ export class HlsLifecycleController extends HlsLifecycleControllerBase {
         }
       }
 
-      this.readinessTimerId = setInterval(() => {
-        void poll()
-      }, this.readinessPollMs)
+      // One request at a time: the next poll is scheduled once the last one has settled, so that
+      // a short interval cannot pile up requests on a slow connection.
+      const schedule = () => {
+        this.readinessTimerId = setTimeout(() => {
+          void poll().then(() => {
+            if (
+              this.isCurrentGeneration(token) &&
+              !isSettling &&
+              this.readinessTimerId !== undefined
+            ) {
+              schedule()
+            }
+          })
+        }, this.readinessPollMs)
+      }
+      schedule()
       this.readinessTimeoutId = setTimeout(() => {
         void resolveFailure()
       }, this.readinessTimeoutMs)
