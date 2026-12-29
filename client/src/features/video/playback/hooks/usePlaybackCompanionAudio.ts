@@ -111,9 +111,9 @@ export function usePlaybackCompanionAudio({
         onLeadsLearned: () => {
           saveCompanionLeads(leadsKind, learnedLeads[leadsKind])
         },
-        onUnavailable: () => {
+        onUnavailable: (reason) => {
           const wasPlaying = !audio.paused || !video.paused
-          if (isAudioOnly) {
+          if (isAudioOnly && reason !== 'timeline') {
             isAudioOnly = false
             audio.src = effectiveMediaUrl
             if (wasPlaying) {

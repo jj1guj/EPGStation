@@ -826,7 +826,19 @@ describe('RecordedCompanionAudio', () => {
     it('[AC 6.6] gives up on a stream without dates', () => {
       const { onUnavailable, run } = create({ getAudioOffset: () => 'unsupported' })
       run(0.1)
-      expect(onUnavailable).toHaveBeenCalled()
+      expect(onUnavailable).toHaveBeenCalledWith('timeline')
+    })
+
+    it('[AC 6.6] gives up when a playing audio never gets a time that matches', async () => {
+      const { companion, onUnavailable, run } = create({
+        video: new FakeMedia('video', 20),
+        getAudioOffset: () => null,
+      })
+      await companion.play()
+      run(4.5)
+      expect(onUnavailable).not.toHaveBeenCalled()
+      run(1)
+      expect(onUnavailable).toHaveBeenCalledWith('timeline')
     })
 
     it('[AC 6.9] measures soon after a change of quality has stopped the picture', async () => {

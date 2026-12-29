@@ -58,8 +58,11 @@ export interface RecordedCompanionAudioInput {
   getAudioOffset?: () => number | 'unsupported' | null
   /** The browser refused to play sound without a user gesture; both elements are paused. */
   onPlayRejected: () => void
-  /** The audio cannot be used for this media URL. */
-  onUnavailable: () => void
+  /**
+   * The audio cannot be used for this media URL, or (`timeline`) its time cannot be matched to the
+   * video's, which no other URL of the same stream would change.
+   */
+  onUnavailable: (reason?: 'timeline') => void
   /** The picture stands still although it should run, or runs again. */
   onWaitingChange?: (isWaiting: boolean) => void
   /** `leads` has changed. */
@@ -98,6 +101,9 @@ const MAX_LEAD_SECONDS = 1
 
 /** How long the picture waits for an audio that does not get ready, first and after `restart()`. */
 const AUDIO_START_TIMEOUT_MS = { first: 5000, restarted: 8000 }
+
+/** How long a playing live audio may stay without a time that matches the video's. */
+const TIMELINE_TIMEOUT_MS = 5000
 
 const WATCH_INTERVAL_MS = 1000
 const WATCH_TOLERATED_SECONDS = 0.3
@@ -184,6 +190,7 @@ export class RecordedCompanionAudio {
   private videoMovedAt = -Infinity
   private isWaiting = false
   private resyncIntervalMs = FIRST_RESYNC_INTERVAL_MS
+  private timelineUnknownSince: number | null = null
 
   constructor(input: RecordedCompanionAudioInput) {
     const { video, audio } = input
@@ -203,7 +210,13 @@ export class RecordedCompanionAudio {
     video.addEventListener('resize', this.handleVideoResize, { signal })
     audio.addEventListener('play', this.handleAudioPlay, { signal })
     audio.addEventListener('pause', this.handleAudioPause, { signal })
-    audio.addEventListener('error', input.onUnavailable, { signal })
+    audio.addEventListener(
+      'error',
+      () => {
+        input.onUnavailable()
+      },
+      { signal },
+    )
     audio.addEventListener('canplay', this.applyMuted, { signal })
     document.addEventListener('visibilitychange', this.handleVisibilityChange, { signal })
     this.requestFrame()
@@ -712,8 +725,8 @@ export class RecordedCompanionAudio {
   private advance(now: number): void {
     const { audio } = this
     const { video, getAudioOffset } = this.input
-    if (getAudioOffset?.() === 'unsupported') {
-      this.input.onUnavailable()
+    if (getAudioOffset !== undefined && this.isTimelineLost(getAudioOffset(), now)) {
+      this.input.onUnavailable('timeline')
       return
     }
     if (this.pendingAudioTime !== null && (this.phase === 'away' || audio.paused)) {
@@ -779,6 +792,27 @@ export class RecordedCompanionAudio {
       case 'idle':
         break
     }
+  }
+
+  /** A live audio whose time stays unknown although it plays would hold the picture for ever. */
+  private isTimelineLost(offset: number | 'unsupported' | null, now: number): boolean {
+    if (offset === 'unsupported') {
+      return true
+    }
+    const isUnknown =
+      offset === null &&
+      !this.audio.paused &&
+      this.audio.readyState >= HTMLMediaElement.HAVE_METADATA
+    this.timelineUnknownSince = isUnknown ? (this.timelineUnknownSince ?? now) : null
+    if (
+      this.timelineUnknownSince === null ||
+      now - this.timelineUnknownSince < TIMELINE_TIMEOUT_MS
+    ) {
+      return false
+    }
+    console.warn('the time of the background audio cannot be matched')
+    this.timelineUnknownSince = null
+    return true
   }
 
   private tickHold(): void {
