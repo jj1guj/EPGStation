@@ -56,10 +56,12 @@ function create({
   timeline = 'same',
   video = fakeMedia('video'),
   audio = fakeMedia('audio'),
+  getAudioOffset,
 }: {
   timeline?: CompanionTimeline
   video?: FakeMedia
   audio?: FakeMedia
+  getAudioOffset?: () => number | 'unsupported' | null
 } = {}) {
   const onPlayRejected = vi.fn()
   const onUnavailable = vi.fn()
@@ -67,6 +69,7 @@ function create({
     video: video as unknown as HTMLVideoElement,
     audio: audio as unknown as HTMLAudioElement,
     timeline,
+    getAudioOffset,
     onPlayRejected,
     onUnavailable,
   })
@@ -320,6 +323,90 @@ describe('CompanionAudio', () => {
     set(audio, { readyState: 1 })
     vi.advanceTimersByTime(250)
     expect(audio.currentTime).toBe(3)
+  })
+
+  describe('[AC 6.5] with a live stream whose audio has its own time', () => {
+    /** The audio's time of a moment, minus the video's time of the same moment. */
+    const OFFSET = 30
+
+    it('[AC 6.5] starts the sound at the picture, through the matched times', async () => {
+      const { companion, audio } = create({
+        timeline: 'offset',
+        video: fakeMedia('video', { currentTime: 20 }),
+        audio: fakeMedia('audio', { currentTime: 80 }),
+        getAudioOffset: () => OFFSET,
+      })
+      expect(companion.currentTime).toBe(20)
+      await companion.play()
+      expect(audio.currentTime).toBe(20 + OFFSET)
+
+      set(audio, { currentTime: 25 + OFFSET })
+      expect(companion.currentTime).toBe(25)
+    })
+
+    it('[AC 6.4] lets the sound play on and moves the picture to it', async () => {
+      const { companion, video, audio } = create({
+        timeline: 'offset',
+        video: fakeMedia('video', { currentTime: 20 }),
+        audio: fakeMedia('audio', { currentTime: 20 + OFFSET }),
+        getAudioOffset: () => OFFSET,
+      })
+      await companion.play()
+      // The picture waited for data for 4 seconds while the sound went on.
+      set(audio, { currentTime: 30 + OFFSET })
+      set(video, { currentTime: 26 })
+      vi.advanceTimersByTime(1500)
+
+      expect(audio.currentTime).toBe(30 + OFFSET)
+      expect(video.currentTime).toBeGreaterThan(29.9)
+    })
+
+    it('[AC 6.5] seeks the sound to the matching time', () => {
+      const { companion, video, audio } = create({
+        timeline: 'offset',
+        getAudioOffset: () => OFFSET,
+      })
+      companion.seek(12)
+      expect(video.currentTime).toBe(12)
+      expect(audio.currentTime).toBe(12 + OFFSET)
+    })
+
+    it('[AC 6.5] waits until the times can be matched', async () => {
+      let offset: number | null = null
+      const { companion, audio } = create({
+        timeline: 'offset',
+        video: fakeMedia('video', { currentTime: 20 }),
+        audio: fakeMedia('audio', { currentTime: 80 }),
+        getAudioOffset: () => offset,
+      })
+      await companion.play()
+      vi.advanceTimersByTime(500)
+      expect(audio.currentTime).toBe(80)
+      expect(companion.currentTime).toBe(20)
+
+      offset = OFFSET
+      vi.advanceTimersByTime(250)
+      expect(audio.currentTime).toBe(20 + OFFSET)
+    })
+
+    it('[AC 6.6] gives up on a stream without dates', () => {
+      const { onUnavailable } = create({ timeline: 'offset', getAudioOffset: () => 'unsupported' })
+      vi.advanceTimersByTime(250)
+      expect(onUnavailable).toHaveBeenCalledWith('timeline')
+    })
+
+    it('[AC 6.6] gives up when a playing audio never gets a time that matches', async () => {
+      const { companion, onUnavailable } = create({
+        timeline: 'offset',
+        getAudioOffset: () => null,
+      })
+      await companion.play()
+      vi.advanceTimersByTime(4500)
+      expect(onUnavailable).not.toHaveBeenCalled()
+      vi.advanceTimersByTime(1000)
+      expect(onUnavailable).toHaveBeenCalledWith('timeline')
+      expect(onUnavailable).toHaveBeenCalledTimes(1)
+    })
   })
 
   it('[AC 6.6] gives up when the audio fails', () => {

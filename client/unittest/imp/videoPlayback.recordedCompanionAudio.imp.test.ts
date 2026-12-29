@@ -135,7 +135,6 @@ function create({
   video = new FakeMedia('video'),
   audio = new FakeMedia('audio'),
   leads = { audioSeek: 0, videoSeek: 0, videoStart: 0 } as CompanionLeads,
-  getAudioOffset = undefined as (() => number | 'unsupported' | null) | undefined,
 } = {}) {
   const onPlayRejected = vi.fn()
   const onUnavailable = vi.fn()
@@ -144,7 +143,6 @@ function create({
     video: video.element as HTMLVideoElement,
     audio: audio.element as HTMLAudioElement,
     leads,
-    ...(getAudioOffset !== undefined && { getAudioOffset }),
     onPlayRejected,
     onUnavailable,
     onWaitingChange,
@@ -199,32 +197,25 @@ describe('companion leads', () => {
   })
 
   it('[AC 6.9] keeps what was learned for the next run, except values out of range', () => {
-    expect(readCompanionLeads('recorded')).toEqual(INITIAL_COMPANION_LEADS)
-    saveCompanionLeads('recorded', { audioSeek: 0.1, videoSeek: 9, videoStart: -0.05 })
-    expect(readCompanionLeads('recorded')).toEqual({
+    expect(readCompanionLeads()).toEqual(INITIAL_COMPANION_LEADS)
+    saveCompanionLeads({ audioSeek: 0.1, videoSeek: 9, videoStart: -0.05 })
+    expect(readCompanionLeads()).toEqual({
       ...INITIAL_COMPANION_LEADS,
       audioSeek: 0.1,
       videoStart: -0.05,
     })
   })
 
-  it('[AC 6.9] keeps live streams and recordings apart', () => {
-    const learned = { audioSeek: 0.7, videoSeek: 0.1, videoStart: 0 }
-    saveCompanionLeads('live', learned)
-    expect(readCompanionLeads('live')).toEqual(learned)
-    expect(readCompanionLeads('recorded')).toEqual(INITIAL_COMPANION_LEADS)
-  })
-
   it('[AC 6.9] falls back to the initial values when the storage is broken or refused', () => {
     localStorage.setItem('CompanionAudioLeads', '{')
-    expect(readCompanionLeads('recorded')).toEqual(INITIAL_COMPANION_LEADS)
+    expect(readCompanionLeads()).toEqual(INITIAL_COMPANION_LEADS)
     localStorage.setItem('CompanionAudioLeads', 'null')
-    expect(readCompanionLeads('recorded')).toEqual(INITIAL_COMPANION_LEADS)
+    expect(readCompanionLeads()).toEqual(INITIAL_COMPANION_LEADS)
     vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
       throw new DOMException('', 'QuotaExceededError')
     })
     expect(() => {
-      saveCompanionLeads('recorded', INITIAL_COMPANION_LEADS)
+      saveCompanionLeads(INITIAL_COMPANION_LEADS)
     }).not.toThrow()
   })
 })
@@ -778,83 +769,6 @@ describe('RecordedCompanionAudio', () => {
       Object.assign(video.element, { webkitPresentationMode: 'inline' })
       run(0.1)
       expect(video.state.paused).toBe(true)
-    })
-  })
-
-  describe('[AC 6.5] with a live stream whose audio has its own time', () => {
-    const OFFSET = -6
-
-    it('moves the sound to the picture, which is left alone', async () => {
-      const { video, audio, leads } = iphone(20)
-      // The browser joins the shorter segments of the sound 3 seconds later.
-      audio.position = 20 + OFFSET + 3
-      const { companion, run, drift } = create({
-        video,
-        audio,
-        leads,
-        getAudioOffset: () => OFFSET,
-      })
-      await companion.play()
-      run(10)
-      expect(Math.abs(drift() + OFFSET)).toBeLessThan(0.15)
-      expect(video.seeks).toEqual([])
-      expect(companion.currentTime).toBeCloseTo(audio.position - OFFSET, 5)
-
-      companion.seek(12)
-      run(10)
-      expect(Math.abs(drift() + OFFSET)).toBeLessThan(0.15)
-      expect(video.seeks).toEqual([12])
-    })
-
-    it('keeps the picture until the times can be matched', async () => {
-      let offset: number | null = null
-      const { companion, video, audio, run, drift } = create({
-        video: new FakeMedia('video', 20),
-        getAudioOffset: () => offset,
-      })
-      await companion.play()
-      run(1)
-      expect(video.state.paused).toBe(true)
-      expect(audio.seeks).toEqual([])
-
-      offset = OFFSET
-      run(2)
-      expect(video.state.paused).toBe(false)
-      expect(drift() + OFFSET).toBeCloseTo(0, 1)
-    })
-
-    it('[AC 6.6] gives up on a stream without dates', () => {
-      const { onUnavailable, run } = create({ getAudioOffset: () => 'unsupported' })
-      run(0.1)
-      expect(onUnavailable).toHaveBeenCalledWith('timeline')
-    })
-
-    it('[AC 6.6] gives up when a playing audio never gets a time that matches', async () => {
-      const { companion, onUnavailable, run } = create({
-        video: new FakeMedia('video', 20),
-        getAudioOffset: () => null,
-      })
-      await companion.play()
-      run(4.5)
-      expect(onUnavailable).not.toHaveBeenCalled()
-      run(1)
-      expect(onUnavailable).toHaveBeenCalledWith('timeline')
-    })
-
-    it('[AC 6.9] measures soon after a change of quality has stopped the picture', async () => {
-      const { audio, video, run, start, drift } = create({ getAudioOffset: () => OFFSET })
-      await start()
-      const position = video.position
-      run(0.4)
-      video.position = position
-      video.emit('resize')
-      run(2)
-      expect(audio.seeks).toHaveLength(1)
-      expect(Math.abs(drift() + OFFSET)).toBeLessThan(0.05)
-
-      video.emit('resize')
-      run(5)
-      expect(audio.seeks).toHaveLength(1)
     })
   })
 

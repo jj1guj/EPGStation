@@ -25,7 +25,7 @@ export interface PlaybackCompanionAudioInput {
   onPlayRejected: () => void
 }
 
-const learnedLeads = { recorded: readCompanionLeads('recorded'), live: readCompanionLeads('live') }
+const learnedLeads = readCompanionLeads()
 
 /** The sound alone, so that the picture is not loaded twice (null for other media). */
 function resolveAudioOnlyUrl(mediaUrl: string): string | null {
@@ -92,28 +92,20 @@ export function usePlaybackCompanionAudio({
     }
     let audioUrl = audioPlaylistUrl ?? effectiveMediaUrl
     let companion: PlaybackCompanion
-    if (lifecycleMode === 'direct-video' || kind === 'live') {
-      const audioOnlyUrl =
-        lifecycleMode === 'direct-video'
-          ? resolveAudioOnlyUrl(effectiveMediaUrl)
-          : (audioPlaylistUrl ?? null)
+    if (lifecycleMode === 'direct-video') {
+      const audioOnlyUrl = resolveAudioOnlyUrl(effectiveMediaUrl)
       audioUrl = audioOnlyUrl ?? effectiveMediaUrl
       let isAudioOnly = audioOnlyUrl !== null
-      const leadsKind = lifecycleMode === 'direct-video' ? 'recorded' : 'live'
       const recorded = new RecordedCompanionAudio({
         ...common,
-        leads: learnedLeads[leadsKind],
-        ...(leadsKind === 'live' && {
-          getAudioOffset: () =>
-            resolveLiveAudioOffset(hlsPlayerRef.current, video.currentTime, audio),
-        }),
+        leads: learnedLeads,
         onWaitingChange: setIsWaiting,
         onLeadsLearned: () => {
-          saveCompanionLeads(leadsKind, learnedLeads[leadsKind])
+          saveCompanionLeads(learnedLeads)
         },
-        onUnavailable: (reason) => {
+        onUnavailable: () => {
           const wasPlaying = !audio.paused || !video.paused
-          if (isAudioOnly && reason !== 'timeline') {
+          if (isAudioOnly) {
             isAudioOnly = false
             audio.src = effectiveMediaUrl
             if (wasPlaying) {
@@ -127,11 +119,28 @@ export function usePlaybackCompanionAudio({
       })
       companion = recorded
     } else {
-      companion = new CompanionAudio({
+      let isAudioOnly = audioPlaylistUrl !== undefined
+      const hls = new CompanionAudio({
         ...common,
-        timeline: 'same-after-start',
-        onUnavailable: giveUp,
+        ...(kind === 'live'
+          ? {
+              timeline: 'offset' as const,
+              getAudioOffset: () =>
+                resolveLiveAudioOffset(hlsPlayerRef.current, video.currentTime, audio),
+            }
+          : { timeline: 'same-after-start' as const }),
+        onUnavailable: (reason) => {
+          if (isAudioOnly && reason !== 'timeline') {
+            isAudioOnly = false
+            audio.src = effectiveMediaUrl
+            hls.restart()
+            return
+          }
+          shouldResumeVideoRef.current = !audio.paused || !video.paused
+          giveUp()
+        },
       })
+      companion = hls
     }
     companionRef.current = companion
     audio.src = audioUrl

@@ -18,18 +18,13 @@ export const INITIAL_COMPANION_LEADS: CompanionLeads = {
   videoStart: 0,
 }
 
-/** A seek takes a different time in a recording and in a live stream. */
-const LEADS_KEYS = { recorded: 'CompanionAudioLeads', live: 'LiveCompanionAudioLeads' }
-export type CompanionLeadsKind = keyof typeof LEADS_KEYS
+const LEADS_KEY = 'CompanionAudioLeads'
 
 /** What was learned about this device, also by earlier runs of the app. */
-export function readCompanionLeads(kind: CompanionLeadsKind): CompanionLeads {
+export function readCompanionLeads(): CompanionLeads {
   const leads = { ...INITIAL_COMPANION_LEADS }
   try {
-    const saved = JSON.parse(localStorage.getItem(LEADS_KEYS[kind]) ?? '{}') as Record<
-      string,
-      unknown
-    >
+    const saved = JSON.parse(localStorage.getItem(LEADS_KEY) ?? '{}') as Record<string, unknown>
     for (const key of Object.keys(leads) as (keyof CompanionLeads)[]) {
       const value = saved[key]
       if (typeof value === 'number' && value >= -PREROLL_SECONDS && value <= MAX_LEAD_SECONDS) {
@@ -42,9 +37,9 @@ export function readCompanionLeads(kind: CompanionLeadsKind): CompanionLeads {
   return leads
 }
 
-export function saveCompanionLeads(kind: CompanionLeadsKind, leads: CompanionLeads): void {
+export function saveCompanionLeads(leads: CompanionLeads): void {
   try {
-    localStorage.setItem(LEADS_KEYS[kind], JSON.stringify(leads))
+    localStorage.setItem(LEADS_KEY, JSON.stringify(leads))
   } catch {
     // Learned again by the next run.
   }
@@ -54,15 +49,10 @@ export interface RecordedCompanionAudioInput {
   video: HTMLVideoElement
   audio: HTMLAudioElement
   leads: CompanionLeads
-  /** Seconds from a video time to the audio time, for live HLS (see resolveLiveAudioOffset). */
-  getAudioOffset?: () => number | 'unsupported' | null
   /** The browser refused to play sound without a user gesture; both elements are paused. */
   onPlayRejected: () => void
-  /**
-   * The audio cannot be used for this media URL, or (`timeline`) its time cannot be matched to the
-   * video's, which no other URL of the same stream would change.
-   */
-  onUnavailable: (reason?: 'timeline') => void
+  /** The audio cannot be used for this media URL. */
+  onUnavailable: () => void
   /** The picture stands still although it should run, or runs again. */
   onWaitingChange?: (isWaiting: boolean) => void
   /** `leads` has changed. */
@@ -92,7 +82,7 @@ const COLLECT_SEEKS_MS = 300
 const MAX_SEEK_WAIT_MS = 6000
 
 /** iOS moves the time it reports by 0.1 to 0.2 seconds for a while after an audio seek. */
-const SETTLE_MS = { audio: 2500, video: 400, quality: 1000 }
+const SETTLE_MS = { audio: 2500, video: 400 }
 const DRIFT_SAMPLES = 7
 const TOLERATED_SECONDS = { audioSeek: 0.15, videoSeek: 0.15, videoStart: 0.25 }
 /** A larger drift comes from missing data, not from the time a seek takes. */
@@ -101,9 +91,6 @@ const MAX_LEAD_SECONDS = 1
 
 /** How long the picture waits for an audio that does not get ready, first and after `restart()`. */
 const AUDIO_START_TIMEOUT_MS = { first: 5000, restarted: 8000 }
-
-/** How long a playing live audio may stay without a time that matches the video's. */
-const TIMELINE_TIMEOUT_MS = 5000
 
 const WATCH_INTERVAL_MS = 1000
 const WATCH_TOLERATED_SECONDS = 0.3
@@ -141,7 +128,7 @@ interface DriftCheck {
  * `<video>` in the background, muted or not, but lets an `<audio>` element play on. It also stops an
  * element for a moment on every change of its speed, so the two are aligned by seeks alone, and only
  * the audio is moved while the picture is being watched. Used for a recording that is played
- * directly and for live HLS. All times taken and returned are in the video's media time. The states are described in design.md, バックグラウンド再生.
+ * directly. All times taken and returned are in the video's media time. The states are described in design.md, バックグラウンド再生.
  */
 export class RecordedCompanionAudio {
   readonly audio: HTMLAudioElement
@@ -190,7 +177,6 @@ export class RecordedCompanionAudio {
   private videoMovedAt = -Infinity
   private isWaiting = false
   private resyncIntervalMs = FIRST_RESYNC_INTERVAL_MS
-  private timelineUnknownSince: number | null = null
 
   constructor(input: RecordedCompanionAudioInput) {
     const { video, audio } = input
@@ -207,7 +193,6 @@ export class RecordedCompanionAudio {
     video.addEventListener('pause', this.handleVideoPause, { signal })
     video.addEventListener('waiting', this.handleVideoWaiting, { signal })
     video.addEventListener('ratechange', this.handleVideoRateChange, { signal })
-    video.addEventListener('resize', this.handleVideoResize, { signal })
     audio.addEventListener('play', this.handleAudioPlay, { signal })
     audio.addEventListener('pause', this.handleAudioPause, { signal })
     audio.addEventListener(
@@ -362,30 +347,18 @@ export class RecordedCompanionAudio {
     }
   }
 
-  /** Null while it is unknown. */
-  private get audioOffset(): number | null {
-    const offset = this.input.getAudioOffset === undefined ? 0 : this.input.getAudioOffset()
-
-    return offset === 'unsupported' ? null : offset
-  }
-
   /** The audio position in the video's time, or null while it is unknown. */
   private get audioTime(): number | null {
-    const offset = this.audioOffset
-
-    return this.audio.readyState < HTMLMediaElement.HAVE_METADATA || offset === null
-      ? null
-      : this.audio.currentTime - offset
+    return this.audio.readyState < HTMLMediaElement.HAVE_METADATA ? null : this.audio.currentTime
   }
 
   /** Returns false when the audio cannot be moved yet. */
   private moveAudio(time: number): boolean {
-    const offset = this.audioOffset
-    if (this.audioTime === null || offset === null) {
+    if (this.audioTime === null) {
       return false
     }
     this.pendingAudioTime = null
-    this.audio.currentTime = Math.max(0, time + offset)
+    this.audio.currentTime = Math.max(0, time)
     return true
   }
 
@@ -548,7 +521,7 @@ export class RecordedCompanionAudio {
   private joinVideo(): void {
     const { video, leads } = this.input
     const time = video.currentTime + leads.audioSeek * this.rate
-    const isTypical = isLoaded(this.audio, time + (this.audioOffset ?? 0))
+    const isTypical = isLoaded(this.audio, time)
     if (!this.moveAudio(time)) {
       return
     }
@@ -597,18 +570,6 @@ export class RecordedCompanionAudio {
       this.waitForVideo()
     } else if (this.phase === 'join' || this.phase === 'return') {
       this.watchFrames()
-    }
-  }
-
-  /** HLS has changed the quality, which may stop the picture for a moment. */
-  private readonly handleVideoResize = () => {
-    if (this.phase === 'playing') {
-      const settledAt = this.check?.startsAt ?? 0
-      this.corrections = 0
-      this.measureLater('audioSeek', false)
-      if (this.check !== null) {
-        this.check.startsAt = Math.max(settledAt, performance.now() + SETTLE_MS.quality)
-      }
     }
   }
 
@@ -724,11 +685,7 @@ export class RecordedCompanionAudio {
 
   private advance(now: number): void {
     const { audio } = this
-    const { video, getAudioOffset } = this.input
-    if (getAudioOffset !== undefined && this.isTimelineLost(getAudioOffset(), now)) {
-      this.input.onUnavailable('timeline')
-      return
-    }
+    const { video } = this.input
     if (this.pendingAudioTime !== null && (this.phase === 'away' || audio.paused)) {
       this.moveAudio(this.pendingAudioTime)
     }
@@ -792,27 +749,6 @@ export class RecordedCompanionAudio {
       case 'idle':
         break
     }
-  }
-
-  /** A live audio whose time stays unknown although it plays would hold the picture for ever. */
-  private isTimelineLost(offset: number | 'unsupported' | null, now: number): boolean {
-    if (offset === 'unsupported') {
-      return true
-    }
-    const isUnknown =
-      offset === null &&
-      !this.audio.paused &&
-      this.audio.readyState >= HTMLMediaElement.HAVE_METADATA
-    this.timelineUnknownSince = isUnknown ? (this.timelineUnknownSince ?? now) : null
-    if (
-      this.timelineUnknownSince === null ||
-      now - this.timelineUnknownSince < TIMELINE_TIMEOUT_MS
-    ) {
-      return false
-    }
-    console.warn('the time of the background audio cannot be matched')
-    this.timelineUnknownSince = null
-    return true
   }
 
   private tickHold(): void {

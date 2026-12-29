@@ -5,22 +5,34 @@ import { DriftCorrector } from './playbackDriftCorrector'
  * - `same`: both start at 0 of the same file.
  * - `same-after-start`: same origin, but the browser may join the playlist at its newest part, so
  *   the audio is moved to the video's position before it first plays (recorded HLS).
+ * - `offset`: each starts at the first playlist it loaded; `getAudioOffset` matches them, and the
+ *   audio is moved to the video's position before it first plays (live HLS).
  */
-export type CompanionTimeline = 'same' | 'same-after-start'
+export type CompanionTimeline = 'same' | 'same-after-start' | 'offset'
 
 export interface CompanionAudioInput {
   video: HTMLVideoElement
   audio: HTMLAudioElement
   timeline: CompanionTimeline
+  /**
+   * With the `offset` timeline: seconds to add to a time of the video to get the time of the
+   * audio. Null while unknown, 'unsupported' when it cannot be known.
+   */
+  getAudioOffset?: () => number | 'unsupported' | null
   /** The browser refused to play sound without a user gesture; both elements are paused. */
   onPlayRejected: () => void
-  /** The audio cannot be used for this media URL; the video has to carry the sound itself. */
-  onUnavailable: () => void
+  /**
+   * The audio cannot be used for this media URL, or (`timeline`) its time cannot be matched to the
+   * video's; the video has to carry the sound itself.
+   */
+  onUnavailable: (reason?: 'timeline') => void
 }
 
 const TICK_MS = 250
 /** How long after returning to the foreground iOS may resume the interrupted video by itself. */
 const FOREGROUND_GRACE_MS = 1000
+/** How long a playing audio may go without a time that matches the video's. */
+const TIMELINE_TIMEOUT_MS = 5000
 
 function isInPictureInPicture(video: HTMLVideoElement): boolean {
   return (
@@ -30,7 +42,7 @@ function isInPictureInPicture(video: HTMLVideoElement): boolean {
 }
 
 /**
- * Plays the sound of a recorded HLS stream in an `<audio>` element, with the muted `<video>`
+ * Plays the sound of a recorded or live HLS stream in an `<audio>` element, with the muted `<video>`
  * following it. iOS
  * suspends every `<video>` in the background, muted or not, but lets an `<audio>` element play on.
  * All times taken and returned are in the video's media time.
@@ -52,13 +64,16 @@ export class CompanionAudio {
   private pendingSeekTime: number | null = null
   private lastForegroundAt = -Infinity
   private isDetached = false
+  /** When the playing audio began to lack a time that matches the video's. */
+  private offsetUnknownSince: number | null = null
+  private isTimelineLost = false
 
   constructor(input: CompanionAudioInput) {
     const { video, audio, timeline } = input
     this.input = input
     this.audio = audio
     this.sound = audio
-    this.needsStartAlignment = timeline === 'same-after-start'
+    this.needsStartAlignment = timeline !== 'same'
     this.rate = video.playbackRate
     this.commandedRate = this.rate
     this.corrector = new DriftCorrector({
@@ -86,7 +101,13 @@ export class CompanionAudio {
     audio.addEventListener('play', this.handleAudioPlay, { signal })
     audio.addEventListener('pause', this.handleAudioPause, { signal })
     audio.addEventListener('loadedmetadata', this.applyPendingPosition, { signal })
-    audio.addEventListener('error', input.onUnavailable, { signal })
+    audio.addEventListener(
+      'error',
+      () => {
+        input.onUnavailable()
+      },
+      { signal },
+    )
     document.addEventListener('visibilitychange', this.handleVisibilityChange, { signal })
     this.timerId = setInterval(this.tick, TICK_MS)
   }
@@ -104,6 +125,18 @@ export class CompanionAudio {
     this.setVideoRate(this.rate)
   }
 
+  /** Starts over with a new source of the audio, moved to the video's position. */
+  restart(): void {
+    const wasPlaying = !this.audio.paused
+    this.corrector.reset()
+    this.needsStartAlignment = this.input.timeline !== 'same'
+    this.pendingSeekTime = null
+    this.offsetUnknownSince = null
+    if (wasPlaying) {
+      void this.play().catch(() => undefined)
+    }
+  }
+
   get playbackRate(): number {
     return this.rate
   }
@@ -112,8 +145,11 @@ export class CompanionAudio {
     if (this.pendingSeekTime !== null) {
       return this.pendingSeekTime
     }
+    const offset = this.readOffset()
 
-    return this.needsStartAlignment ? this.input.video.currentTime : this.audio.currentTime
+    return this.needsStartAlignment || offset === null
+      ? this.input.video.currentTime
+      : this.audio.currentTime - offset
   }
 
   play(): Promise<void> {
@@ -159,9 +195,20 @@ export class CompanionAudio {
     this.setVideoRate(rate)
   }
 
+  /** Seconds to add to a time of the video to get the time of the audio, null while unknown. */
+  private readOffset(): number | null {
+    if (this.input.timeline !== 'offset') {
+      return 0
+    }
+    const offset = this.input.getAudioOffset?.() ?? null
+
+    return typeof offset === 'number' ? offset : null
+  }
+
   private readonly applyPendingPosition = () => {
     const { video } = this.input
-    if (this.audio.readyState < HTMLMediaElement.HAVE_METADATA) {
+    const offset = this.readOffset()
+    if (this.audio.readyState < HTMLMediaElement.HAVE_METADATA || offset === null) {
       return
     }
     if (this.needsStartAlignment) {
@@ -169,14 +216,35 @@ export class CompanionAudio {
         return
       }
       this.needsStartAlignment = false
-      this.audio.currentTime = video.currentTime
+      this.audio.currentTime = video.currentTime + offset
       return
     }
     if (this.pendingSeekTime === null) {
       return
     }
-    this.audio.currentTime = Math.max(0, this.pendingSeekTime)
+    this.audio.currentTime = Math.max(0, this.pendingSeekTime + offset)
     this.pendingSeekTime = null
+  }
+
+  /** Gives the audio up when its time cannot be matched to the video's (requirements.md 6.6). */
+  private watchTimeline(): void {
+    if (this.input.timeline !== 'offset' || this.isTimelineLost) {
+      return
+    }
+    const offset = this.input.getAudioOffset?.() ?? null
+    const now = performance.now()
+    if (offset === null && !this.audio.paused) {
+      this.offsetUnknownSince ??= now
+    } else if (offset !== null) {
+      this.offsetUnknownSince = null
+    }
+    if (
+      offset === 'unsupported' ||
+      (this.offsetUnknownSince !== null && now - this.offsetUnknownSince >= TIMELINE_TIMEOUT_MS)
+    ) {
+      this.isTimelineLost = true
+      this.input.onUnavailable('timeline')
+    }
   }
 
   private isVideoShown(): boolean {
@@ -253,6 +321,10 @@ export class CompanionAudio {
   private readonly tick = () => {
     const { audio } = this
     const { video } = this.input
+    this.watchTimeline()
+    if (this.isTimelineLost) {
+      return
+    }
     this.applyPendingPosition()
     if (audio.paused || !this.isVideoShown()) {
       return
@@ -265,7 +337,8 @@ export class CompanionAudio {
     if (video.paused && !video.ended && !this.corrector.isHolding) {
       this.playVideo()
     }
-    const isPositionKnown = !this.needsStartAlignment && this.pendingSeekTime === null
+    const isPositionKnown =
+      !this.needsStartAlignment && this.pendingSeekTime === null && this.readOffset() !== null
     if (isPositionKnown && !audio.seeking && !video.seeking && !video.ended) {
       this.corrector.update((this.currentTime - video.currentTime) / this.rate)
     }
