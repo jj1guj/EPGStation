@@ -167,18 +167,24 @@ function buildRecordedViewUrlSchemeUrl({
   })
 }
 
+/** The name of the HLS mode that switches quality with the connection. */
+const RECORDED_AUTO_HLS_MODE_NAME = '自動'
+
 export function buildRecordedPlaybackHandoffTarget({
   recordedId,
   file,
   settings,
   browserHref,
   recordedViewUrlScheme,
+  encodedHlsModes,
 }: {
   recordedId?: number
   file: RecordedHandoffVideoFile
   settings: SettingsConsumerValue
   browserHref: string
   recordedViewUrlScheme?: string | null
+  /** The server's HLS modes for encoded files, to start on 自動 when it has one. */
+  encodedHlsModes?: readonly string[]
 }): RecordedPlaybackHandoffTarget {
   if (recordedId === undefined || file.id === undefined) {
     return {
@@ -188,6 +194,22 @@ export function buildRecordedPlaybackHandoffTarget({
   }
 
   if (file.type === 'encoded' && settings.isPreferredPlayingOnWeb) {
+    // 自動 follows the connection and reads ahead, so it stalls less than the file itself.
+    const autoMode = encodedHlsModes?.indexOf(RECORDED_AUTO_HLS_MODE_NAME) ?? -1
+    if (autoMode >= 0) {
+      const parameters = new URLSearchParams()
+      parameters.set('recordedId', String(recordedId))
+      parameters.set('streamingType', 'hls')
+      parameters.set('mode', String(autoMode))
+      parameters.set('fileType', 'encoded')
+
+      return {
+        ok: true,
+        kind: 'route',
+        to: `/recorded/streaming/${String(file.id)}?${parameters.toString()}`,
+      }
+    }
+
     const parameters = new URLSearchParams()
     parameters.set('videoId', String(file.id))
     parameters.set('recordedId', String(recordedId))

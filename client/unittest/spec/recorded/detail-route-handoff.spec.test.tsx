@@ -104,6 +104,34 @@ describe('Recorded detail route, data, and actions', () => {
     expect(screen.getByTestId('title-bar')).toHaveTextContent('視聴')
   })
 
+  it('[AC 4.5] hands off encoded detail playback to the 自動 HLS stream when the server has one', async () => {
+    const navigationConfig = createPlaybackNavigationConfig()
+    navigationConfig.streamConfig = {
+      recorded: { encoded: { hls: ['720p', '自動', '480p'] } },
+    }
+
+    render(
+      <App
+        settings={{ ...new DefaultSettingsFactory().create(), isPreferredPlayingOnWeb: true }}
+        apiRepository={createShellRepository()}
+        recordedApiRepository={createRecordedRepository()}
+        navigationConfig={navigationConfig}
+        osPrefersDark={false}
+        viewportWidth={1440}
+        initialDrawerState="none"
+      />,
+    )
+
+    await screen.findByTestId('recorded-detail-page')
+    fireEvent.click(screen.getByRole('button', { name: 'play' }))
+    fireEvent.click(screen.getByRole('button', { name: 'synthetic-encoded' }))
+    await waitFor(() => {
+      expectHashRoute(
+        '#/recorded/streaming/702?recordedId=301&streamingType=hls&mode=1&fileType=encoded',
+      )
+    })
+  })
+
   it('[AC 4.6] uses the playlist API fallback when recorded view URL scheme is not resolved', async () => {
     const recordedRepository = createRecordedRepository()
 

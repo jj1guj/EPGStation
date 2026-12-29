@@ -496,8 +496,10 @@ Recorded は録画済み一覧、詳細、watch/streaming/upload への入口を
 3. streaming action を実行したとき、EPGStation フロントエンドは selected stream type/mode を query として streaming
    route へ渡す。
 4. upload route への入口は `frontend-storages-upload` の upload requirements に従う。
-5. watch handoff は encoded file かつ `isPreferredPlayingOnWeb=true` のときだけ
-   `/recorded/watch?videoId=<videoFileId>&recordedId=<recordedId>` を生成する。
+5. web 再生 handoff は encoded file かつ `isPreferredPlayingOnWeb=true` のときだけ生成する。server config の
+   `recorded.encoded.hls` に `自動` という名前の mode があるとき、EPGStation フロントエンドはその mode の HLS streaming
+   route（`/recorded/streaming/<videoFileId>?recordedId=<recordedId>&streamingType=hls&mode=<自動の index>&fileType=encoded`）を生成する。回線に合わせて画質を変え、先を読み込むので止まりにくいからである。`自動`
+   が無いときは `/recorded/watch?videoId=<videoFileId>&recordedId=<recordedId>` を生成する。
 6. web watch を使わない場合、EPGStation フロントエンドは external view URL scheme を使い、解決できない場合は video
    playlist API の相対 URL（文書の path を基準とする `./api/videos/:videoFileId/playlist`）へ fallback する。
 7. streaming handoff は

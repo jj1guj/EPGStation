@@ -130,6 +130,7 @@ export function RecordedDetailPage({
       settings,
       browserHref: getBrowserHref(),
       recordedViewUrlScheme,
+      encodedHlsModes: recordedStreamConfig?.encoded?.hls,
     })
   const playVideoFile = (file: RecordedHandoffVideoFile) => {
     const target = buildPlaybackTarget(file)
