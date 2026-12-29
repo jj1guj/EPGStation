@@ -20,6 +20,7 @@ import { useLiveSeekWindow } from './hooks/useLiveSeekWindow'
 import { usePlaybackCompanionAudio } from './hooks/usePlaybackCompanionAudio'
 import { usePlaybackControlsVisibility } from './hooks/usePlaybackControlsVisibility'
 import { usePlaybackFullscreen } from './hooks/usePlaybackFullscreen'
+import { usePlaybackHlsLevels } from './hooks/usePlaybackHlsLevels'
 import { usePlaybackLifecycle } from './hooks/usePlaybackLifecycle'
 import { usePlaybackMediaElement } from './hooks/usePlaybackMediaElement'
 import { usePlaybackMediaSession } from './hooks/usePlaybackMediaSession'
@@ -162,6 +163,11 @@ export function PlaybackPlayerContainer({
     usesMpegtsMediaSource: lifecycle.usesMpegtsMediaSource,
     isRecorded: kind !== 'live',
   })
+  // A stream that carries several picture sizes switches them inside hls.js (requirements.md 8.6).
+  const hlsQuality = usePlaybackHlsLevels(
+    hlsPlayerRef,
+    lifecycle.usesHlsJsMediaSource ? effectiveMediaUrl : undefined,
+  )
   const isLiveHls = kind === 'live' && lifecycleMode === 'hls-api'
   const liveWindow = useLiveSeekWindow({
     enabled: isLiveHls && effectiveMediaUrl !== undefined,
@@ -445,7 +451,7 @@ export function PlaybackPlayerContainer({
           onToggleSubtitle={subtitles.toggleSubtitle}
           onEnterPictureInPicture={fullscreen.enterPictureInPicture}
           onToggleFullscreen={fullscreen.toggleFullscreen}
-          quality={quality}
+          quality={hlsQuality ?? quality}
           settingsView={settingsView}
           onSettingsViewChange={setSettingsView}
         />

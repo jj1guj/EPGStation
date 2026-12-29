@@ -172,9 +172,10 @@ Video playback は live watch、recorded direct watch、recorded streaming watch
 
 1. live（HLS、M2TS-LL、WebM、MP4）と recorded streaming の再生中、その再生方式の画質（server の設定 `streamConfig` の名前の一覧）が 2 つ以上あるとき、EPGStation フロントエンドは bottom control の fullscreen button の前に歯車の `設定` button を表示する。recorded direct は画質を持たないため表示しない。
 2. `設定` button を押すと、player の中に設定の一覧を開き、`画質` と現在の画質名を表示する。`画質` を選ぶと画質の一覧に替わり、現在の画質に印（`aria-checked="true"`）を付ける。一覧は player の中に描画し、fullscreen（container fullscreen と CSS の非 native fallback のどちらでも）の間も表示する。一覧の外を押したとき、`Escape`、`設定` button をもう一度押したときに閉じる。一覧が開いている間は controls を自動で隠さない。
-3. 別の画質を選ぶと、一覧を閉じ、同じ channel または録画と再生方式のまま、選んだ画質（`mode`）の route へ履歴を増やさずに移り、stream を開き直す。player は作り直さず、fullscreen の状態を保つ。現在の画質を選んだときは一覧を閉じるだけとする。
+3. 別の画質を選ぶと（6 の場合を除く）、一覧を閉じ、同じ channel または録画と再生方式のまま、選んだ画質（`mode`）の route へ履歴を増やさずに移り、stream を開き直す。player は作り直さず、fullscreen の状態を保つ。現在の画質を選んだときは一覧を閉じるだけとする。
 4. recorded streaming では、切り替える直前の再生位置から新しい画質を再生する。要求 7 の保存位置と 3 秒の巻き戻しは使わず、`最初から再生` も表示しない。
 5. 選んだ画質は、次に stream 選択 dialog を開いたときの初期値として保存する（live は `OnAirSelectStreamSetting`、recorded は `RecordedSelectStreamSetting` の `type` と `mode`）。
+6. live HLS と recorded HLS を hls.js で再生していて、playlist が映像の大きさの異なる画質を 2 つ以上持つとき（server の設定の `自動`）、`画質` の一覧は `自動` と playlist の各画質（映像の高さの高い順に `1080p` のように表す）とし、server の設定の画質名の代わりに使う。画質を選ぶと、一覧を閉じ、stream を開き直さずに hls.js の画質をその画質に固定し、読み込み済みの部分を捨てて今の再生位置からその画質で読み直す。録画の fragment は約 8.5 秒あり、再生中の fragment が終わるのを待つと切り替わりが遅れるためである。`自動` を選ぶと固定をやめ、次に読む fragment から回線の速さで選ぶ（要求 3 の 15）。route、5 の保存する画質、再生位置は変えない。変換をやり直さないため、再生位置が戻らず、音声要素（要求 6）もそのまま鳴り続ける。
 
 ### 要求 9: 再生中の解像度の表示
 
