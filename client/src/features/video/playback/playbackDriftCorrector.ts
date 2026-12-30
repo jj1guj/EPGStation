@@ -47,6 +47,11 @@ export class DriftCorrector {
     this.input = input
   }
 
+  /** The video plays faster on purpose, to catch up with the audio. */
+  get isCatchingUp(): boolean {
+    return this.isSpeedingUp
+  }
+
   /** The video is paused on purpose, to let the audio catch up. */
   get isHolding(): boolean {
     return this.holdTimerId !== null

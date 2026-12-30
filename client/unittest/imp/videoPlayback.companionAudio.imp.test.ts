@@ -58,11 +58,13 @@ function create({
   video = fakeMedia('video'),
   audio = fakeMedia('audio'),
   getAudioOffset,
+  outputDelay,
 }: {
   timeline?: CompanionTimeline
   video?: FakeMedia
   audio?: FakeMedia
   getAudioOffset?: () => number | 'unsupported' | null
+  outputDelay?: number
 } = {}) {
   const onPlayRejected = vi.fn()
   const onUnavailable = vi.fn()
@@ -71,6 +73,7 @@ function create({
     audio: audio as unknown as HTMLAudioElement,
     timeline,
     getAudioOffset,
+    ...(outputDelay === undefined ? {} : { getOutputDelay: () => outputDelay }),
     onPlayRejected,
     onUnavailable,
   })
@@ -481,6 +484,72 @@ describe('CompanionAudio', () => {
       companion.seek(60)
 
       expect(audio.muted).toBe(false)
+    })
+  })
+
+  describe('[AC 9.4] diagnostics', () => {
+    it('reports how far the audio is ahead of the video, and the ready states', async () => {
+      const video = fakeMedia('video', { currentTime: 10, readyState: 3 })
+      const audio = fakeMedia('audio', { currentTime: 10.35 })
+      const { companion } = create({ video, audio })
+      await companion.play()
+      set(audio, { currentTime: 10.35 })
+      set(video, { currentTime: 10 })
+
+      expect(companion.diagnostics()).toEqual({
+        drift: expect.closeTo(0.35, 5) as number,
+        state: null,
+        videoReadyState: 3,
+        audioReadyState: 4,
+      })
+    })
+
+    it('reports the silence after a seek', async () => {
+      const { companion } = create()
+      await companion.play()
+      companion.seek(60)
+
+      expect(companion.diagnostics().state).toBe('無音')
+    })
+
+    it('reports the audio paused alone after a quality switch', async () => {
+      const video = fakeMedia('video', { currentTime: 10 })
+      const { companion } = create({ video })
+      await companion.play()
+      companion.restartDriftCorrection()
+      set(video, { readyState: 1 })
+      vi.advanceTimersByTime(250)
+
+      expect(companion.diagnostics().state).toBe('音声停止')
+    })
+  })
+
+  describe('[AC 6.13] with a delay of the sound output', () => {
+    it('keeps the audio ahead of the video by the delay on a seek', () => {
+      const { companion, video, audio } = create({ outputDelay: 0.3 })
+      companion.seek(42)
+
+      expect(video.currentTime).toBe(42)
+      expect(audio.currentTime).toBeCloseTo(42.3)
+    })
+
+    it('reports the position where the sound is heard', () => {
+      const { companion, video, audio } = create({ outputDelay: 0.3 })
+      set(video, { currentTime: 10 })
+      set(audio, { currentTime: 10.3 })
+
+      expect(companion.currentTime).toBeCloseTo(10)
+      expect(companion.diagnostics().drift).toBeCloseTo(0)
+    })
+
+    it('starts a recorded HLS stream with the audio ahead by the delay', async () => {
+      const video = fakeMedia('video', { currentTime: 30 })
+      const audio = fakeMedia('audio', { currentTime: 0 })
+      const { companion } = create({ timeline: 'same-after-start', video, audio, outputDelay: 0.2 })
+      await companion.play()
+      vi.advanceTimersByTime(250)
+
+      expect(audio.currentTime).toBeCloseTo(30.2)
     })
   })
 

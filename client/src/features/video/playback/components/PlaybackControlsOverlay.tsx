@@ -39,6 +39,8 @@ export interface PlaybackControlsOverlayProps {
   onToggleFullscreen: () => void
   /** Offered in the settings menu when there is more than one. */
   quality?: PlaybackQualityChoice
+  /** The delays of the sound output, while the audio element plays it (requirements.md 8.7). */
+  audioDelay?: PlaybackQualityChoice
   settingsView?: PlaybackSettingsView
   onSettingsViewChange?: (view: PlaybackSettingsView) => void
 }
@@ -91,10 +93,12 @@ export function PlaybackControlsOverlay({
   onEnterPictureInPicture,
   onToggleFullscreen,
   quality,
+  audioDelay,
   settingsView = 'closed',
   onSettingsViewChange = ignoreSettingsView,
 }: PlaybackControlsOverlayProps) {
-  const hasSettings = quality !== undefined && quality.names.length > 1
+  const hasSettings =
+    (quality !== undefined && quality.names.length > 1) || audioDelay !== undefined
   const playPauseLabel = isPaused ? '再生' : '一時停止'
   const playPauseIcon = isPaused ? 'play' : 'pause'
 
@@ -261,6 +265,7 @@ export function PlaybackControlsOverlay({
       {hasSettings ? (
         <PlaybackSettingsMenu
           quality={quality}
+          audioDelay={audioDelay}
           view={settingsView}
           onViewChange={onSettingsViewChange}
         />

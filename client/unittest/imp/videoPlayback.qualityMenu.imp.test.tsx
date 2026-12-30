@@ -19,9 +19,11 @@ const noop = () => undefined
 
 function Controls({
   quality,
+  audioDelay,
   onPlayerPointerUp,
 }: {
   quality?: PlaybackQualityChoice
+  audioDelay?: PlaybackQualityChoice
   onPlayerPointerUp?: () => void
 }) {
   const [view, setView] = useState<PlaybackSettingsView>('closed')
@@ -72,6 +74,7 @@ function Controls({
         onEnterPictureInPicture={noop}
         onToggleFullscreen={noop}
         quality={quality}
+        audioDelay={audioDelay}
         settingsView={view}
         onSettingsViewChange={setView}
       />
@@ -92,6 +95,47 @@ function renderControls(current = 1) {
 
   return { onSelect, gear, open }
 }
+
+describe('[AC 8.7] audio delay menu', () => {
+  const delays = ['なし', '0.1秒', '0.2秒', '0.3秒', '0.4秒']
+
+  it('[AC 8.1] offers the gear while the audio element plays the sound, without qualities', () => {
+    render(<Controls audioDelay={{ names: delays, current: 0, onSelect: noop }} />)
+
+    fireEvent.click(screen.getByRole('button', { name: '設定' }))
+    const items = within(screen.getByRole('menu', { name: '設定' })).getAllByRole('menuitem')
+    expect(items.map((item) => item.textContent)).toEqual(['音の遅れなし'])
+  })
+
+  it('[AC 8.2] lists the quality and the audio delay', () => {
+    render(
+      <Controls
+        quality={{ names, current: 1, onSelect: noop }}
+        audioDelay={{ names: delays, current: 2, onSelect: noop }}
+      />,
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: '設定' }))
+    const items = within(screen.getByRole('menu', { name: '設定' })).getAllByRole('menuitem')
+    expect(items.map((item) => item.textContent)).toEqual(['画質1080p', '音の遅れ0.2秒'])
+  })
+
+  it('[AC 8.7] shows the delays with the current one checked, and saves the chosen one', () => {
+    const onSelect = vi.fn()
+    render(<Controls audioDelay={{ names: delays, current: 2, onSelect }} />)
+    fireEvent.click(screen.getByRole('button', { name: '設定' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: /音の遅れ/ }))
+
+    expect(screen.getByRole('menu', { name: '音の遅れ' })).toBeInTheDocument()
+    const items = screen.getAllByRole('menuitemradio')
+    expect(items.map((item) => item.textContent)).toEqual(delays)
+    expect(items[2]).toHaveAttribute('aria-checked', 'true')
+
+    fireEvent.click(screen.getByRole('menuitemradio', { name: '0.3秒' }))
+    expect(onSelect).toHaveBeenCalledWith(3)
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+  })
+})
 
 describe('[AC 8] quality menu', () => {
   it('[AC 8.1] offers the gear only with more than one quality', () => {

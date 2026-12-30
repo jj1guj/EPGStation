@@ -9,6 +9,7 @@ import {
   RecordedCompanionAudio,
   saveCompanionLeads,
 } from '../playbackRecordedCompanionAudio'
+import { readOutputDelay, subscribeOutputDelay } from '../playbackOutputDelay'
 import { detectIPadPlatform, detectIPhonePlatform } from '../platformDetection'
 
 /** Carries the sound in an audio element. */
@@ -86,6 +87,7 @@ export function usePlaybackCompanionAudio({
     const common = {
       video,
       audio,
+      getOutputDelay: readOutputDelay,
       onPlayRejected: () => {
         onPlayRejectedRef.current()
       },
@@ -148,8 +150,13 @@ export function usePlaybackCompanionAudio({
     }
     companionRef.current = companion
     audio.src = audioUrl
+    // A new delay of the sound output is matched by moving both to where the sound is heard.
+    const stopDelayChanges = subscribeOutputDelay(() => {
+      companion.seek(companion.currentTime)
+    })
 
     return () => {
+      stopDelayChanges()
       companionRef.current = null
       companion.detach()
       audio.removeAttribute('src')

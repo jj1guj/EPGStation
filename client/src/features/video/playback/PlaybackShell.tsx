@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type RefObject,
+} from 'react'
 import type { ShellSnackbarState } from '@/app/AppShell'
 import type { PlaybackStreamingType, RecordedStreamingFileType } from './playbackRoutes'
 import {
@@ -27,6 +35,17 @@ import { usePlaybackMediaElement } from './hooks/usePlaybackMediaElement'
 import { usePlaybackMediaSession } from './hooks/usePlaybackMediaSession'
 import { usePlaybackMediaSources } from './hooks/usePlaybackMediaSources'
 import { usePlaybackResolution } from './hooks/usePlaybackResolution'
+import {
+  OUTPUT_DELAY_SECONDS,
+  outputDelayName,
+  readOutputDelay,
+  saveOutputDelay,
+  subscribeOutputDelay,
+} from './playbackOutputDelay'
+import {
+  usePlaybackSyncDiagnostics,
+  type SyncDiagnosticsSource,
+} from './hooks/usePlaybackSyncDiagnostics'
 import { usePlaybackSeek } from './hooks/usePlaybackSeek'
 import { usePlaybackSubtitles } from './hooks/usePlaybackSubtitles'
 import { usePlaybackVideoEvents } from './hooks/usePlaybackVideoEvents'
@@ -317,6 +336,32 @@ export function PlaybackPlayerContainer({
     companionRef,
     onPlayRejected: videoEvents.onPause,
   })
+  // How the audio and the video stand, shown next to the resolution (requirements.md 9.4).
+  const syncDiagnosticsSourceRef = useMemo<RefObject<SyncDiagnosticsSource | null>>(
+    () => ({
+      get current() {
+        const companion = companionRef.current
+        return companion !== null && 'diagnostics' in companion ? companion : null
+      },
+    }),
+    [],
+  )
+  const syncDiagnostics = usePlaybackSyncDiagnostics(syncDiagnosticsSourceRef, isCompanionActive)
+  // The delay of the sound output, chosen in the settings (requirements.md 8.7).
+  const outputDelay = useSyncExternalStore(subscribeOutputDelay, readOutputDelay)
+  const audioDelay = useMemo<PlaybackQualityChoice | undefined>(
+    () =>
+      isCompanionActive
+        ? {
+            names: OUTPUT_DELAY_SECONDS.map(outputDelayName),
+            current: (OUTPUT_DELAY_SECONDS as readonly number[]).indexOf(outputDelay),
+            onSelect: (index) => {
+              saveOutputDelay(OUTPUT_DELAY_SECONDS[index] ?? 0)
+            },
+          }
+        : undefined,
+    [isCompanionActive, outputDelay],
+  )
   usePlaybackWakeLock(isCompanionActive && !media.isPaused)
   usePlaybackMediaSession({
     enabled: isCompanionActive,
@@ -409,7 +454,7 @@ export function PlaybackPlayerContainer({
       ) : undefined}
       {resolutionLabel === null ? undefined : (
         <div className={styles.resolutionLabel} data-testid="playback-resolution">
-          {resolutionLabel}
+          {syncDiagnostics === null ? resolutionLabel : `${resolutionLabel} ${syncDiagnostics}`}
         </div>
       )}
       {isPlayerLoading || isCompanionWaiting ? (
@@ -472,6 +517,7 @@ export function PlaybackPlayerContainer({
           onEnterPictureInPicture={fullscreen.enterPictureInPicture}
           onToggleFullscreen={fullscreen.toggleFullscreen}
           quality={hlsQuality ?? quality}
+          audioDelay={audioDelay}
           settingsView={settingsView}
           onSettingsViewChange={setSettingsView}
         />

@@ -49,6 +49,8 @@ export interface RecordedCompanionAudioInput {
   video: HTMLVideoElement
   audio: HTMLAudioElement
   leads: CompanionLeads
+  /** Seconds the sound output lags (requirements.md 6.13); the video is held back by them. */
+  getOutputDelay?: () => number
   /** The browser refused to play sound without a user gesture; both elements are paused. */
   onPlayRejected: () => void
   /** The audio cannot be used for this media URL. */
@@ -347,9 +349,15 @@ export class RecordedCompanionAudio {
     }
   }
 
-  /** The audio position in the video's time, or null while it is unknown. */
+  /** Where the sound is heard, in the video's time, or null while it is unknown. */
   private get audioTime(): number | null {
-    return this.audio.readyState < HTMLMediaElement.HAVE_METADATA ? null : this.audio.currentTime
+    return this.audio.readyState < HTMLMediaElement.HAVE_METADATA
+      ? null
+      : this.audio.currentTime - this.outputDelay
+  }
+
+  private get outputDelay(): number {
+    return this.input.getOutputDelay?.() ?? 0
   }
 
   /** Returns false when the audio cannot be moved yet. */
@@ -358,7 +366,7 @@ export class RecordedCompanionAudio {
       return false
     }
     this.pendingAudioTime = null
-    this.audio.currentTime = Math.max(0, time)
+    this.audio.currentTime = Math.max(0, time + this.outputDelay)
     return true
   }
 

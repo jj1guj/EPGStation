@@ -150,6 +150,7 @@ Video playback は live watch、recorded direct watch、recorded streaming watch
 10. recorded direct を音声要素で再生している間に seek が続けて要求されたとき（前の要求から 0.5 秒以内、または前の seek 先で映像が動き始める前）、EPGStation フロントエンドは要求ごとに `<video>` を seek せず、最後の要求から 0.3 秒たち、かつ前の seek が終わってから、最後の位置へ 1 回だけ seek する。前の seek が 6 秒終わらない場合は待たない。iOS は seek の読み込み中に次の seek を始めると、映像を数秒以上止めるためである。current time の表示は要求ごとに進める。一時停止中と hidden の間はまとめずに seek する。
 11. recorded direct を音声要素で再生している間に、再生の開始、seek、data 待ちで映像が 0.7 秒以上進まないとき、EPGStation フロントエンドは loading indicator を表示し、映像が進み始めたら消す。controls はこの表示で隠さない。
 12. 音声要素で再生している間は `<video>` が mute のため、iOS は動画の再生中と見なさず、自動ロックの時間で画面を暗くする。EPGStation フロントエンドは、再生中かつ page が visible の間、Screen Wake Lock で画面の点灯を保つ。一時停止、再生画面を離れたとき、page が hidden のときは解放し、visible に戻ったら取り直す。user 操作が無いことを理由に拒否された場合は、次の user 操作で取り直す。Screen Wake Lock は secure context（HTTPS）だけで使えるため、使えない環境では何もせず、再生を妨げない。
+13. 音声要素で再生している間（recorded HLS、live HLS、recorded direct）、EPGStation フロントエンドは、歯車の設定の `音の遅れ`（要求 8 の 7）で選んだ秒数だけ `<video>` を音声要素より遅らせて合わせる。Bluetooth のヘッドホンなどは音を 0.1〜0.3 秒ほど遅れて鳴らし、iOS は同じ要素の映像と音なら映像もその分遅らせるが、mute した `<video>` と別の音声要素では遅らせないためである。4・5・9〜11 の合わせる位置とずれの測定、2 の current time は、音声要素の位置からこの秒数を引いた位置（音が聞こえる位置）を使う。選んだ値は browser の `localStorage`（key `CompanionAudioOutputDelay`、秒）に保存して次の再生でも使い、保存できない場合と選べる値以外は 0 とする。再生中に値を変えたときは、今の位置へ seek して合わせ直す。
 
 ### 要求 7: 録画の続きからの再生
 
@@ -171,12 +172,13 @@ Video playback は live watch、recorded direct watch、recorded streaming watch
 
 #### 受け入れ条件
 
-1. live（HLS、M2TS-LL、WebM、MP4）と recorded streaming の再生中、その再生方式の画質（server の設定 `streamConfig` の名前の一覧）が 2 つ以上あるとき、EPGStation フロントエンドは bottom control の fullscreen button の前に歯車の `設定` button を表示する。recorded direct は画質を持たないため表示しない。
-2. `設定` button を押すと、player の中に設定の一覧を開き、`画質` と現在の画質名を表示する。`画質` を選ぶと画質の一覧に替わり、現在の画質に印（`aria-checked="true"`）を付ける。一覧は player の中に描画し、fullscreen（container fullscreen と CSS の非 native fallback のどちらでも）の間も表示する。一覧の外を押したとき、`Escape`、`設定` button をもう一度押したときに閉じる。一覧が開いている間は controls を自動で隠さない。
+1. live（HLS、M2TS-LL、WebM、MP4）と recorded streaming の再生中、その再生方式の画質（server の設定 `streamConfig` の名前の一覧）が 2 つ以上あるとき、EPGStation フロントエンドは bottom control の fullscreen button の前に歯車の `設定` button を表示する。音声要素で再生している間（要求 6）も、`音の遅れ`（7）のために表示する。recorded direct は画質を持たないため、音声要素で再生している間だけ表示する。
+2. `設定` button を押すと、player の中に設定の一覧を開き、`画質` と現在の画質名（画質が 2 つ以上あるとき）、`音の遅れ` と現在の値（音声要素で再生している間）を表示する。`画質` を選ぶと画質の一覧に替わり、現在の画質に印（`aria-checked="true"`）を付ける。一覧は player の中に描画し、fullscreen（container fullscreen と CSS の非 native fallback のどちらでも）の間も表示する。一覧の外を押したとき、`Escape`、`設定` button をもう一度押したときに閉じる。一覧が開いている間は controls を自動で隠さない。
 3. 別の画質を選ぶと（6 の場合を除く）、一覧を閉じ、同じ channel または録画と再生方式のまま、選んだ画質（`mode`）の route へ履歴を増やさずに移り、stream を開き直す。player は作り直さず、fullscreen の状態を保つ。現在の画質を選んだときは一覧を閉じるだけとする。
 4. recorded streaming では、切り替える直前の再生位置から新しい画質を再生する。要求 7 の保存位置と 3 秒の巻き戻しは使わず、`最初から再生` も表示しない。
 5. 選んだ画質は、次に stream 選択 dialog を開いたときの初期値として保存する（live は `OnAirSelectStreamSetting`、recorded は `RecordedSelectStreamSetting` の `type` と `mode`）。
 6. live HLS と recorded HLS を hls.js で再生していて、playlist が映像の大きさの異なる画質を 2 つ以上持つとき（server の設定の `自動`）、`画質` の一覧は `自動` と playlist の各画質（映像の高さの高い順に `1080p` のように表す）とし、server の設定の画質名の代わりに使う。画質を選ぶと、一覧を閉じ、stream を開き直さずに hls.js の画質をその画質に固定し、読み込み済みの部分を捨てて今の再生位置からその画質で読み直す。録画の fragment は約 8.5 秒あり、再生中の fragment が終わるのを待つと切り替わりが遅れるためである。`自動` を選ぶと固定をやめ、次に読む fragment から回線の速さで選ぶ（要求 3 の 15）。route、5 の保存する画質、再生位置は変えない。変換をやり直さないため、再生位置が戻らず、音声要素（要求 6）もそのまま鳴り続ける。読み込み直す間は `<video>` だけが止まるため、画質を固定したときは、ずれの補正を始め直す（要求 6 の 4）。hls.js は選んだ画質の fragment の再生が始まる（hls.js の `FRAG_CHANGED`）まで読み込み済みの部分を再生し、その間に `<video>` だけが data 待ちで止まることがある。音声要素が鳴り続けるとその分だけ音がずれ、合わせ直すと切り替えが遅れるため、選んでから `FRAG_CHANGED` まで（最長 15 秒）の間に `<video>` が再生できる状態でなくなったら、音声要素を一時停止し、`<video>` が再生できる状態に戻ったら再生する。`<video>` は一時停止しない。8 秒たっても戻らないとき、user が一時停止または seek したときは、待たずに音声要素の扱いを元に戻す。`自動` を選んだときは読み込み済みの部分を捨てないため、この扱いをしない。
+7. `音の遅れ` を選ぶと、`なし`、`0.1秒`、`0.2秒`、`0.3秒`、`0.4秒` の一覧に替わり、現在の値に印を付ける。値を選ぶと一覧を閉じ、要求 6 の 13 の秒数として保存する。
 
 ### 要求 9: 再生中の解像度の表示
 
@@ -187,3 +189,4 @@ Video playback は live watch、recorded direct watch、recorded streaming watch
 1. live と録画（recorded direct と recorded streaming）の再生中、`<video>` が映像の大きさを持っている間、EPGStation フロントエンドは player の左上に、映像の高さを `<高さ>p`（例: `1080p`、`720p`、`480p`）で表示する。映像の大きさが分からない間（高さが 0）は表示しない。
 2. 映像の大きさが変わったとき（hls.js や iOS の HLS が画質を切り替えたとき、stream を開き直したとき）、表示を新しい高さに替える。
 3. 表示は controls の表示・非表示にかかわらず出し続け、fullscreen（container fullscreen と CSS の非 native fallback のどちらでも）の間も player の中に表示する。表示は player の操作を妨げない（pointer の event を受けない）。
+4. recorded HLS と live HLS を音声要素で鳴らしている間（要求 6）は、解像度の後に、音声要素と `<video>` の位置の差（音声要素 − `<video>`、`<video>` の時刻の秒、符号付きで小数 2 桁。例: `+0.35s`）、ずれの補正の状態（seek の後の無音は `無音`、画質の切り替えで音声要素だけを止めている間は `音声停止`、`<video>` を一時停止して合わせている間は `映像停止`、`<video>` の速度を上げている間は `映像加速`）、`<video>` と音声要素の `readyState`（例: `v4/a4`）を、250ms ごとに読み直して表示する。実機でのずれの原因を調べるためである。

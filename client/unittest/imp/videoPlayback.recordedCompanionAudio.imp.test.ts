@@ -135,6 +135,7 @@ function create({
   video = new FakeMedia('video'),
   audio = new FakeMedia('audio'),
   leads = { audioSeek: 0, videoSeek: 0, videoStart: 0 } as CompanionLeads,
+  outputDelay = undefined as number | undefined,
 } = {}) {
   const onPlayRejected = vi.fn()
   const onUnavailable = vi.fn()
@@ -143,6 +144,7 @@ function create({
     video: video.element as HTMLVideoElement,
     audio: audio.element as HTMLAudioElement,
     leads,
+    ...(outputDelay === undefined ? {} : { getOutputDelay: () => outputDelay }),
     onPlayRejected,
     onUnavailable,
     onWaitingChange,
@@ -817,5 +819,29 @@ describe('RecordedCompanionAudio', () => {
     run(1)
     expect(audio.play).not.toHaveBeenCalled()
     expect(onUnavailable).not.toHaveBeenCalled()
+  })
+})
+
+describe('[AC 6.13] RecordedCompanionAudio with a delay of the sound output', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+    hidden = false
+    vi.spyOn(document, 'hidden', 'get').mockImplementation(() => hidden)
+  })
+
+  afterEach(() => {
+    disposers.splice(0).forEach((dispose) => {
+      dispose()
+    })
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+  })
+
+  it('plays the sound ahead of the picture by the delay', async () => {
+    const { companion, video, audio, start } = create({ outputDelay: 0.3 })
+    await start(10)
+
+    expect(audio.position - video.position).toBeCloseTo(0.3, 1)
+    expect(companion.currentTime).toBeCloseTo(video.position, 1)
   })
 })

@@ -10,6 +10,15 @@ import { DriftCorrector } from './playbackDriftCorrector'
  */
 export type CompanionTimeline = 'same' | 'same-after-start' | 'offset'
 
+/** How the audio and the video stand, for the display of requirements.md 9.4. */
+export interface CompanionDiagnostics {
+  /** Seconds of video time the audio is ahead of the video; NaN while unknown. */
+  drift: number
+  state: '無音' | '音声停止' | '映像停止' | '映像加速' | null
+  videoReadyState: number
+  audioReadyState: number
+}
+
 export interface CompanionAudioInput {
   video: HTMLVideoElement
   audio: HTMLAudioElement
@@ -19,6 +28,8 @@ export interface CompanionAudioInput {
    * audio. Null while unknown, 'unsupported' when it cannot be known.
    */
   getAudioOffset?: () => number | 'unsupported' | null
+  /** Seconds the sound output lags (requirements.md 6.13); the video is held back by them. */
+  getOutputDelay?: () => number
   /** The browser refused to play sound without a user gesture; both elements are paused. */
   onPlayRejected: () => void
   /**
@@ -246,6 +257,32 @@ export class CompanionAudio {
     this.silenceUntilVideoMoves(time)
   }
 
+  diagnostics(): CompanionDiagnostics {
+    const { video } = this.input
+    const offset = this.readOffset()
+    const drift =
+      this.needsStartAlignment || offset === null
+        ? Number.NaN
+        : this.audio.currentTime - offset - video.currentTime
+    const state =
+      this.silence !== null
+        ? '無音'
+        : (this.switchWatch?.heldSince ?? null) !== null
+          ? '音声停止'
+          : this.corrector.isHolding
+            ? '映像停止'
+            : this.corrector.isCatchingUp
+              ? '映像加速'
+              : null
+
+    return {
+      drift,
+      state,
+      videoReadyState: video.readyState,
+      audioReadyState: this.audio.readyState,
+    }
+  }
+
   /** The video alone was reloaded, as on a quality switch: aligns the audio as after a seek. */
   restartDriftCorrection(): void {
     this.corrector.restart()
@@ -272,12 +309,13 @@ export class CompanionAudio {
 
   /** Seconds to add to a time of the video to get the time of the audio, null while unknown. */
   private readOffset(): number | null {
+    const delay = this.input.getOutputDelay?.() ?? 0
     if (this.input.timeline !== 'offset') {
-      return 0
+      return delay
     }
     const offset = this.input.getAudioOffset?.() ?? null
 
-    return typeof offset === 'number' ? offset : null
+    return typeof offset === 'number' ? offset + delay : null
   }
 
   private readonly applyPendingPosition = () => {
