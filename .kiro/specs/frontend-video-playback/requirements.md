@@ -73,6 +73,7 @@ Video playback は live watch、recorded direct watch、recorded streaming watch
 15. HLS の playlist が複数の画質を持つとき、hls.js が回線の速さに合わせて画質を選ぶ。再生を始める画質は、前回の HLS 再生で測った回線の速さ（`localStorage` の key `HlsBandwidthEstimate`、bit/s）から選び、記録が無ければ 5 Mbps とみなす。速さは fragment を読み込むたびに保存する。最初の fragment の読み込みが遅くて打ち切られたときは、最低の画質から始める。
 16. hls.js は fragment を最後まで受け取ってから再生へ回す（`progressive` を使わない）。`progressive` では fragment を届いた分ずつ渡すため、先頭のキーフレームが最初に渡す分に収まらないと、hls.js はキーフレームが欠けているとみなして直前の fragment を読み直し、seek と画質の切り替えのたびに fragment 1 つ分を余計に待たせる。録画の HLS は 180 秒先まで（最大 200MB）読み込み、再生済みの部分は 90 秒まで残す。server は録画の playlist を変換しながら書き足すため、playlist の先頭（`startPosition: 0`）から再生を始める。
 17. 録画の HLS の playlist は、変換の間 `#EXT-X-ENDLIST` を持たない。hls.js はこの playlist を `#EXT-X-TARGETDURATION` の秒数ごとにしか読み直さず、録画の fragment は元の録画のキーフレームの間隔（約 8.5 秒）で区切られるため、変換済みの fragment があっても、次に読み直すまで読み込めない。EPGStation フロントエンドは、`#EXT-X-ENDLIST` を持たない録画の playlist の `#EXT-X-TARGETDURATION` を 2 として hls.js に渡し、約 2 秒ごと（playlist が伸びなかったときは約 1 秒後）に読み直させる。
+18. HLS の stream が ready になると、EPGStation フロントエンドは master playlist を読み、読み終えたらすぐに、その中の画質ごとの playlist（`#EXT-X-STREAM-INF` の URI）をまとめて読み始める。hls.js が master playlist と画質の playlist を読みに行くときは、先に読んだ内容（読み終える前なら読み終えるのを待って）を渡し、同じ playlist を server から読み直さない。hls.js は master playlist を読み終えてから画質の playlist を読みに行くため、hls.js の準備と並べて読んでおくと、最初の fragment を読み始めるまでの往復が減る。iPhone・iPad で音声だけの variant を探すために読む master playlist も、この先に読んだものを使う。先に読んだ内容は 1 回だけ渡し、15 秒たっても渡さなかったものは捨てる。先に読めなかった playlist は、hls.js が自分で読む。
 
 ### 要求 4: subtitle と player setting
 

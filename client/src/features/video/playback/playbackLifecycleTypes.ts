@@ -20,6 +20,8 @@ export interface HlsLifecycleRepository {
   fetchStreams(signal?: AbortSignal): Promise<readonly HlsStreamStatus[]>
   keep(streamId: HlsStreamId): Promise<void>
   stop(streamId: HlsStreamId): Promise<void>
+  /** Starts reading the playlists of a stream that got ready (requirements.md 3.18). */
+  prefetchPlaylists?(playlistUrl: string, signal?: AbortSignal): void
   /** The playlist that carries the sound alone, null when the stream has none. Never rejects. */
   findAudioPlaylist?(playlistUrl: string, signal?: AbortSignal): Promise<string | null>
 }

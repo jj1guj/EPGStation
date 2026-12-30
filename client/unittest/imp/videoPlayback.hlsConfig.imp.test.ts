@@ -4,6 +4,7 @@ import Hls, { type LoaderCallbacks, type PlaylistLoaderContext } from 'hls.js'
 import { usePlaybackMediaSources } from '@/features/video/playback/hooks/usePlaybackMediaSources'
 import {
   GrowingPlaylistLoader,
+  PrefetchedPlaylistLoader,
   shortenGrowingPlaylistReload,
 } from '@/features/video/playback/playbackHlsPlaylist'
 
@@ -44,9 +45,9 @@ describe('hls.js settings', () => {
     expect(hls.config.progressive).toBe(false)
   })
 
-  it('[AC 3.17] reads a recording playlist through its own loader, and a live one through the default', () => {
-    expect(renderHls(true).config.pLoader).toBeDefined()
-    expect(renderHls(false).config.pLoader).toBeUndefined()
+  it('[AC 3.17][AC 3.18] reads a recording playlist through the growing loader, and a live one through the prefetched loader', () => {
+    expect(renderHls(true).config.pLoader).toBe(GrowingPlaylistLoader)
+    expect(renderHls(false).config.pLoader).toBe(PrefetchedPlaylistLoader)
   })
 })
 

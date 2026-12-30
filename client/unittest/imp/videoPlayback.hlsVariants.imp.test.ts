@@ -10,6 +10,7 @@ import {
   saveHlsBandwidth,
 } from '@/features/video/playback/playbackHlsBandwidth'
 import { findAudioOnlyPlaylist } from '@/features/video/playback/playbackHlsVariants'
+import { clearPrefetchedPlaylists } from '@/features/video/playback/playbackHlsPrefetch'
 
 const MASTER = `#EXTM3U
 #EXT-X-VERSION:3
@@ -53,6 +54,7 @@ describe('findAudioOnlyPlaylist', () => {
 
 describe('HLS lifecycle with an audio-only variant', () => {
   afterEach(() => {
+    clearPrefetchedPlaylists()
     vi.useRealTimers()
   })
 
@@ -110,11 +112,11 @@ describe('HLS lifecycle with an audio-only variant', () => {
     controller.cleanup()
   })
 
-  it('does not read the playlist when the video carries the sound', async () => {
-    const { controller, fetcher } = await run(async () => new Response(MASTER), false)
+  it('does not wait for the playlist when the video carries the sound', async () => {
+    const { controller } = await run(() => new Promise(() => undefined), false)
 
     expect(controller.snapshot().state).toBe('ready')
-    expect(fetcher).not.toHaveBeenCalledWith('./streamfiles/stream7.m3u8', expect.anything())
+    expect(controller.snapshot()).not.toHaveProperty('audioPlaylistUrl')
     controller.cleanup()
   })
 

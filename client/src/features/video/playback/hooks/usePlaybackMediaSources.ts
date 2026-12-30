@@ -3,7 +3,7 @@ import { useEffect, useRef } from 'react'
 import Hls from 'hls.js'
 import Mpegts from 'mpegts.js'
 import { attachHlsBandwidth, readHlsBandwidth } from '../playbackHlsBandwidth'
-import { GrowingPlaylistLoader } from '../playbackHlsPlaylist'
+import { GrowingPlaylistLoader, PrefetchedPlaylistLoader } from '../playbackHlsPlaylist'
 import { attachHlsRecovery } from '../playbackHlsRecovery'
 import type { PlaybackSubtitleAdapter } from '../playbackSubtitle'
 import {
@@ -62,6 +62,8 @@ export function usePlaybackMediaSources({
       // first piece counts as missing, and hls.js loads the fragment before it as well
       // (requirements.md 3.16).
       progressive: false,
+      // Playlists read ahead when the stream got ready (requirements.md 3.18).
+      pLoader: PrefetchedPlaylistLoader,
       ...(isRecorded && RECORDED_BUFFER),
     })
     hlsPlayerRef.current = hls

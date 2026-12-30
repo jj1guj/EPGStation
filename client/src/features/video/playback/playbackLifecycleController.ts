@@ -233,6 +233,7 @@ export class HlsLifecycleController extends HlsLifecycleControllerBase {
           }
           if (match.isEnabled) {
             const playlistUrl = buildHlsPlaylistUrl(streamId, this.playlistBasePath)
+            this.repository.prefetchPlaylists?.(playlistUrl, this.abortController?.signal)
             if (this.repository.findAudioPlaylist === undefined) {
               resolveReady(playlistUrl, null)
               return

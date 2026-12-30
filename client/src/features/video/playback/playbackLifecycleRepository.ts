@@ -1,3 +1,4 @@
+import { prefetchHlsPlaylists } from './playbackHlsPrefetch'
 import { findAudioOnlyPlaylist } from './playbackHlsVariants'
 import {
   isRecord,
@@ -78,15 +79,14 @@ export function createFetchHlsLifecycleRepository({
         throw new Error('HLS stream stop failed')
       }
     },
+    prefetchPlaylists(playlistUrl, signal) {
+      void prefetchHlsPlaylists(playlistUrl, fetcher, signal)
+    },
     ...(needsAudioPlaylist && {
       async findAudioPlaylist(playlistUrl: string, signal?: AbortSignal) {
-        try {
-          const response = await fetcher(playlistUrl, { signal })
+        const master = await prefetchHlsPlaylists(playlistUrl, fetcher, signal)
 
-          return response.ok ? findAudioOnlyPlaylist(await response.text(), playlistUrl) : null
-        } catch {
-          return null
-        }
+        return master === null ? null : findAudioOnlyPlaylist(master, playlistUrl)
       },
     }),
   }
