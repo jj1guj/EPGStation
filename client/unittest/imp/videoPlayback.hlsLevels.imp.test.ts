@@ -1,6 +1,6 @@
 import { act, renderHook } from '@testing-library/react'
 import Hls from 'hls.js'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { usePlaybackHlsLevels } from '@/features/video/playback/hooks/usePlaybackHlsLevels'
 import {
   resolveHlsLevelChoice,
@@ -15,7 +15,7 @@ class FakeHls implements HlsLevelSource {
   manualLevel = -1
   nextLevelSet: number[] = []
   currentLevelSet: number[] = []
-  private readonly handlers = new Map<string, Set<() => void>>()
+  private readonly handlers = new Map<string, Set<(event: string, data: unknown) => void>>()
 
   set nextLevel(level: number) {
     this.nextLevelSet.push(level)
@@ -27,19 +27,19 @@ class FakeHls implements HlsLevelSource {
     this.manualLevel = level
   }
 
-  on(event: string, handler: () => void) {
+  on(event: string, handler: (event: string, data: unknown) => void) {
     const set = this.handlers.get(event) ?? new Set()
     set.add(handler)
     this.handlers.set(event, set)
   }
 
-  off(event: string, handler: () => void) {
+  off(event: string, handler: (event: string, data: unknown) => void) {
     this.handlers.get(event)?.delete(handler)
   }
 
-  emit(event: string) {
+  emit(event: string, data?: unknown) {
     this.handlers.get(event)?.forEach((handler) => {
-      handler()
+      handler(event, data)
     })
   }
 
@@ -66,10 +66,13 @@ describe('quality list of a multi-quality HLS stream', () => {
   })
 })
 
-function renderLevels(hls: FakeHls | null) {
+function renderLevels(
+  hls: FakeHls | null,
+  listener?: { onSwitch: () => void; onSwitchPlaying: () => void },
+) {
   return renderHook(
     ({ url }: { url: string | undefined }) =>
-      usePlaybackHlsLevels({ current: hls as unknown as Hls | null }, url),
+      usePlaybackHlsLevels({ current: hls as unknown as Hls | null }, url, listener),
     { initialProps: { url: './streamfiles/stream1.m3u8' as string | undefined } },
   )
 }
@@ -117,6 +120,39 @@ describe('usePlaybackHlsLevels', () => {
     expect(hls.nextLevelSet).toEqual([-1])
     expect(hls.currentLevelSet).toEqual([])
     expect(result.current?.current).toBe(0)
+  })
+
+  it('[AC 8.6] reports a fixed quality when it is chosen and when its first fragment plays', () => {
+    const hls = new FakeHls()
+    hls.levels = LEVELS
+    const listener = { onSwitch: vi.fn(), onSwitchPlaying: vi.fn() }
+    const { result } = renderLevels(hls, listener)
+
+    act(() => {
+      result.current?.onSelect(2)
+    })
+    expect(listener.onSwitch).toHaveBeenCalledTimes(1)
+    expect(listener.onSwitchPlaying).not.toHaveBeenCalled()
+
+    hls.emit(Hls.Events.FRAG_CHANGED, { frag: { level: 0 } })
+    expect(listener.onSwitchPlaying).not.toHaveBeenCalled()
+    hls.emit(Hls.Events.FRAG_CHANGED, { frag: { level: 3 } })
+    hls.emit(Hls.Events.FRAG_CHANGED, { frag: { level: 3 } })
+    expect(listener.onSwitchPlaying).toHaveBeenCalledTimes(1)
+  })
+
+  it('[AC 8.6] reports nothing for 自動, which keeps what is loaded', () => {
+    const hls = new FakeHls()
+    hls.levels = LEVELS
+    hls.manualLevel = 3
+    const listener = { onSwitch: vi.fn(), onSwitchPlaying: vi.fn() }
+    const { result } = renderLevels(hls, listener)
+
+    act(() => {
+      result.current?.onSelect(0)
+    })
+
+    expect(listener.onSwitch).not.toHaveBeenCalled()
   })
 
   it('stops listening to hls.js when the stream goes away', () => {

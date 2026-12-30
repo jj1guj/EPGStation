@@ -21,7 +21,7 @@ import { useLiveSeekWindow } from './hooks/useLiveSeekWindow'
 import { usePlaybackCompanionAudio } from './hooks/usePlaybackCompanionAudio'
 import { usePlaybackControlsVisibility } from './hooks/usePlaybackControlsVisibility'
 import { usePlaybackFullscreen } from './hooks/usePlaybackFullscreen'
-import { usePlaybackHlsLevels } from './hooks/usePlaybackHlsLevels'
+import { usePlaybackHlsLevels, type PlaybackHlsSwitchListener } from './hooks/usePlaybackHlsLevels'
 import { usePlaybackLifecycle } from './hooks/usePlaybackLifecycle'
 import { usePlaybackMediaElement } from './hooks/usePlaybackMediaElement'
 import { usePlaybackMediaSession } from './hooks/usePlaybackMediaSession'
@@ -168,9 +168,21 @@ export function PlaybackPlayerContainer({
     isRecorded: kind !== 'live',
   })
   // A stream that carries several picture sizes switches them inside hls.js (requirements.md 8.6).
+  // A fixed quality reloads the video alone, so the sound is matched to it again.
+  const hlsSwitchListener = useMemo<PlaybackHlsSwitchListener>(() => {
+    const companion = () => {
+      const current = companionRef.current
+      return current !== null && 'restartDriftCorrection' in current ? current : null
+    }
+    return {
+      onSwitch: () => companion()?.restartDriftCorrection(),
+      onSwitchPlaying: () => companion()?.videoReloaded(),
+    }
+  }, [])
   const hlsQuality = usePlaybackHlsLevels(
     hlsPlayerRef,
     lifecycle.usesHlsJsMediaSource ? effectiveMediaUrl : undefined,
+    hlsSwitchListener,
   )
   const isLiveHls = kind === 'live' && lifecycleMode === 'hls-api'
   const liveWindow = useLiveSeekWindow({

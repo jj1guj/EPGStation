@@ -3,6 +3,7 @@ import {
   CompanionAudio,
   type CompanionTimeline,
 } from '@/features/video/playback/playbackCompanionAudio'
+import { DriftCorrector } from '@/features/video/playback/playbackDriftCorrector'
 
 interface FakeMedia extends HTMLMediaElement {
   play: ReturnType<typeof vi.fn<() => Promise<void>>>
@@ -100,7 +101,8 @@ describe('CompanionAudio', () => {
     expect(video.muted).toBe(true)
     expect(audio.muted).toBe(false)
 
-    audio.muted = true
+    companion.sound.muted = true
+    expect(audio.muted).toBe(true)
     companion.detach()
     expect(video.muted).toBe(true)
     expect(audio.pause).toHaveBeenCalled()
@@ -222,8 +224,12 @@ describe('CompanionAudio', () => {
         }
       }
       const drift = () => audio.currentTime - currentTime
+      /** The picture moves by itself, as when hls.js reloads it after a quality switch. */
+      const shift = (seconds: number) => {
+        currentTime += seconds
+      }
 
-      return { companion, audio, interventions, run, drift }
+      return { companion, audio, interventions, run, drift, shift }
     }
 
     it.each([
@@ -267,6 +273,15 @@ describe('CompanionAudio', () => {
     })
   })
 
+  it('[AC 8.6] starts the drift correction over when only the video was reloaded', () => {
+    const restart = vi.spyOn(DriftCorrector.prototype, 'restart')
+    const { companion } = create()
+
+    companion.restartDriftCorrection()
+
+    expect(restart).toHaveBeenCalledTimes(1)
+  })
+
   it('[AC 6.4] holds the video while the audio waits for data', async () => {
     const { companion, video, audio } = create()
     await companion.play()
@@ -286,6 +301,168 @@ describe('CompanionAudio', () => {
     video.dispatchEvent(new Event('ratechange'))
     expect(audio.playbackRate).toBe(2)
     expect(companion.playbackRate).toBe(2)
+  })
+
+  describe('[AC 6.4] a seek while playing', () => {
+    /** Plays from 10 seconds and seeks to 60; the video gets its data only when `land` is called. */
+    async function seekWhilePlaying(state: { muted?: boolean } = {}) {
+      const video = fakeMedia('video', { currentTime: 10 })
+      const audio = fakeMedia('audio', { currentTime: 10 })
+      const created = create({ video, audio })
+      if (state.muted === true) {
+        created.companion.sound.muted = true
+      }
+      await created.companion.play()
+      created.companion.seek(60)
+      set(video, { readyState: 1, seeking: true })
+      const advance = (seconds: number, { moves = true } = {}) => {
+        for (let step = 0; step < seconds * 4; step += 1) {
+          audio.currentTime += audio.paused ? 0 : 0.25
+          if (moves && !video.paused && video.readyState >= 3) {
+            video.currentTime += 0.25
+          }
+          vi.advanceTimersByTime(250)
+        }
+      }
+      const land = () => {
+        set(video, { readyState: 4, seeking: false })
+      }
+
+      return { ...created, advance, land }
+    }
+
+    it('silences the audio until the picture moves at the target, then sounds it at the picture', async () => {
+      const { video, audio, advance, land } = await seekWhilePlaying()
+      expect(audio.muted).toBe(true)
+      advance(2)
+      expect(audio.muted).toBe(true)
+      land()
+      advance(0.25)
+
+      expect(video.paused).toBe(true)
+      expect(audio.currentTime).toBe(video.currentTime)
+      expect(audio.muted).toBe(true)
+      advance(0.25)
+
+      expect(audio.muted).toBe(false)
+      expect(video.paused).toBe(false)
+    })
+
+    it('keeps the audio silent while it loads the position of the picture', async () => {
+      const { audio, advance, land } = await seekWhilePlaying()
+      land()
+      advance(0.25)
+      set(audio, { readyState: 1, seeking: true })
+      advance(1)
+      expect(audio.muted).toBe(true)
+
+      set(audio, { readyState: 4, seeking: false })
+      advance(0.25)
+      expect(audio.muted).toBe(false)
+    })
+
+    it('sounds the audio after 5 seconds when the picture does not move', async () => {
+      const { audio, advance } = await seekWhilePlaying()
+      advance(4.75)
+      expect(audio.muted).toBe(true)
+
+      advance(0.5)
+      expect(audio.muted).toBe(false)
+    })
+
+    it('keeps the mute of the user', async () => {
+      const { audio, advance, land } = await seekWhilePlaying({ muted: true })
+      land()
+      advance(2)
+
+      expect(audio.muted).toBe(true)
+    })
+
+    it('sounds the audio when the user pauses during the wait', async () => {
+      const { companion, audio } = await seekWhilePlaying()
+      companion.pause()
+
+      expect(audio.muted).toBe(false)
+    })
+
+    describe('[AC 8.6] a fixed quality', () => {
+      async function switchQuality() {
+        const video = fakeMedia('video', { currentTime: 10 })
+        const audio = fakeMedia('audio', { currentTime: 10 })
+        const created = create({ video, audio })
+        await created.companion.play()
+        created.companion.restartDriftCorrection()
+        let stalled = false
+        const advance = (seconds: number) => {
+          for (let step = 0; step < seconds * 4; step += 1) {
+            audio.currentTime += 0.25
+            video.currentTime += video.paused || stalled ? 0 : 0.25
+            vi.advanceTimersByTime(250)
+          }
+        }
+        const stall = (value: boolean) => {
+          stalled = value
+        }
+
+        return { ...created, advance, stall }
+      }
+
+      it('keeps the sound while the video plays what hls.js has loaded', async () => {
+        const { audio, advance } = await switchQuality()
+        advance(3)
+
+        expect(audio.muted).toBe(false)
+      })
+
+      it('silences the audio while the video stops, and sounds it at the picture again', async () => {
+        const { companion, video, audio, advance, stall } = await switchQuality()
+        advance(1)
+        stall(true)
+        advance(1)
+        expect(audio.muted).toBe(true)
+
+        stall(false)
+        companion.videoReloaded()
+        advance(0.25)
+        expect(video.paused).toBe(true)
+        expect(audio.currentTime).toBe(video.currentTime)
+        advance(0.25)
+        expect(audio.muted).toBe(false)
+        expect(video.paused).toBe(false)
+      })
+
+      it('sounds the audio after 8 seconds when the video does not move', async () => {
+        const { audio, advance, stall } = await switchQuality()
+        stall(true)
+        advance(8.25)
+        expect(audio.muted).toBe(true)
+
+        advance(0.5)
+        expect(audio.muted).toBe(false)
+      })
+
+      it('leaves a stop after the chosen quality plays to the usual handling', async () => {
+        const { companion, audio, advance, stall } = await switchQuality()
+        advance(1)
+        companion.videoReloaded()
+        stall(true)
+        advance(2)
+
+        expect(audio.muted).toBe(false)
+      })
+    })
+
+    it('does not silence a seek while the picture is not shown', async () => {
+      const video = fakeMedia('video', { currentTime: 10 })
+      const audio = fakeMedia('audio', { currentTime: 10 })
+      const { companion } = create({ video, audio })
+      await companion.play()
+      setHidden(true)
+
+      companion.seek(60)
+
+      expect(audio.muted).toBe(false)
+    })
   })
 
   it('seeks both elements', () => {
@@ -424,5 +601,120 @@ describe('CompanionAudio', () => {
     vi.advanceTimersByTime(1000)
     expect(audio.play).not.toHaveBeenCalled()
     expect(onUnavailable).not.toHaveBeenCalled()
+  })
+})
+
+describe('DriftCorrector', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  function create() {
+    const input = {
+      setSpeed: vi.fn(),
+      seekVideo: vi.fn(),
+      pauseVideo: vi.fn(),
+      resumeVideo: vi.fn(),
+    }
+
+    return { corrector: new DriftCorrector(input), input }
+  }
+
+  it('[AC 6.4] [AC 8.6] seeks the first drift over 0.25 seconds after a seek or a quality switch', () => {
+    const { corrector, input } = create()
+    vi.advanceTimersByTime(2000)
+    corrector.update(0.5)
+    corrector.update(-0.3)
+    vi.advanceTimersByTime(1100)
+
+    corrector.restart()
+    vi.advanceTimersByTime(1100)
+    corrector.update(0.5)
+
+    expect(input.seekVideo).toHaveBeenCalledTimes(1)
+    expect(input.setSpeed).toHaveBeenCalledTimes(2)
+  })
+
+  it('[AC 6.4] seeks a drift that grows while the video waits for data after a seek', () => {
+    const { corrector, input } = create()
+    corrector.restart()
+    vi.advanceTimersByTime(1100)
+    corrector.update(0.05)
+    vi.advanceTimersByTime(2000)
+
+    corrector.update(0.5)
+
+    expect(input.seekVideo).toHaveBeenCalledTimes(1)
+    expect(input.setSpeed).not.toHaveBeenCalled()
+  })
+
+  it('[AC 6.4] corrects by speed again 10 seconds after a seek', () => {
+    const { corrector, input } = create()
+    corrector.restart()
+    vi.advanceTimersByTime(1100)
+    corrector.update(0.5)
+    vi.advanceTimersByTime(10000)
+
+    corrector.update(0.5)
+
+    expect(input.seekVideo).toHaveBeenCalledTimes(1)
+    expect(input.setSpeed).toHaveBeenLastCalledWith(1.08)
+  })
+
+  it('[AC 6.4] leaves a drift within 0.25 seconds after starting over to the speed', () => {
+    const { corrector, input } = create()
+    corrector.restart()
+    vi.advanceTimersByTime(1100)
+
+    corrector.update(0.2)
+
+    expect(input.seekVideo).not.toHaveBeenCalled()
+    expect(input.setSpeed).toHaveBeenLastCalledWith(1.08)
+  })
+
+  it('[AC 6.4] seeks a picture seconds behind without waiting for the interval of the speed corrections', () => {
+    const { corrector, input } = create()
+    vi.advanceTimersByTime(2000)
+    corrector.update(0.5)
+    corrector.update(-0.3)
+    vi.advanceTimersByTime(1100)
+
+    corrector.update(0.5)
+    expect(input.setSpeed).toHaveBeenCalledTimes(2)
+    corrector.update(7)
+
+    expect(input.seekVideo).toHaveBeenCalledTimes(1)
+  })
+
+  it('[AC 6.4] seeks again only after a growing interval while the seeks do not help', () => {
+    const { corrector, input } = create()
+    const times: number[] = []
+    input.seekVideo.mockImplementation(() => times.push(Date.now()))
+    const start = Date.now()
+    for (let step = 0; step < 400; step += 1) {
+      vi.advanceTimersByTime(250)
+      corrector.update(7)
+    }
+
+    expect(times.map((time) => Math.round((time - start) / 1000))).toEqual([0, 2, 6, 14, 30, 62])
+  })
+
+  it('[AC 6.4] goes back to the short interval once a seek has helped', () => {
+    const { corrector, input } = create()
+    for (let step = 0; step < 80; step += 1) {
+      vi.advanceTimersByTime(250)
+      corrector.update(7)
+    }
+    const seeks = input.seekVideo.mock.calls.length
+    vi.advanceTimersByTime(1100)
+    corrector.update(0.05)
+    vi.advanceTimersByTime(250)
+    corrector.update(7)
+
+    expect(input.seekVideo).toHaveBeenCalledTimes(seeks + 1)
   })
 })

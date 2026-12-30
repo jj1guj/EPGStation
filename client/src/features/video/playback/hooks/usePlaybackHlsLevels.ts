@@ -1,5 +1,5 @@
 import type { RefObject } from 'react'
-import { useCallback, useMemo, useState, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import Hls from 'hls.js'
 import { resolveHlsLevelChoice, type HlsLevelSource } from '../playbackHlsLevels'
 import type { PlaybackQualityChoice } from '../playbackQuality'
@@ -10,9 +10,19 @@ const LEVEL_EVENTS = [
   Hls.Events.LEVEL_SWITCHING,
 ] as const
 
+type HlsListener = (event: string, data?: { frag?: { level?: number } }) => void
+
 interface HlsEventTarget {
-  on: (event: string, listener: () => void) => void
-  off: (event: string, listener: () => void) => void
+  on: (event: string, listener: HlsListener) => void
+  off: (event: string, listener: HlsListener) => void
+}
+
+/** Told about a fixed quality, whose switch drops what hls.js has loaded (requirements.md 8.6). */
+export interface PlaybackHlsSwitchListener {
+  /** The quality was chosen; the video is about to be reloaded. */
+  onSwitch: () => void
+  /** A fragment of the chosen quality began to play. */
+  onSwitchPlaying: () => void
 }
 
 function readSnapshot(hls: HlsLevelSource | null): string {
@@ -28,8 +38,17 @@ function readSnapshot(hls: HlsLevelSource | null): string {
 export function usePlaybackHlsLevels(
   hlsPlayerRef: RefObject<Hls | null>,
   mediaUrl: string | undefined,
+  /** Told about a fixed quality, so that the sound is matched to the picture again. */
+  switchListener?: PlaybackHlsSwitchListener,
 ): PlaybackQualityChoice | null {
   const [, setSelectCount] = useState(0)
+  const stopWaitingRef = useRef<(() => void) | null>(null)
+  useEffect(
+    () => () => {
+      stopWaitingRef.current?.()
+    },
+    [mediaUrl],
+  )
   const readHls = useCallback(
     (): (HlsLevelSource & HlsEventTarget) | null =>
       mediaUrl === undefined
@@ -77,14 +96,30 @@ export function usePlaybackHlsLevels(
         const hls = readHls()
         if (hls !== null) {
           const level = choice.levelIndexes[index] ?? -1
+          stopWaitingRef.current?.()
           if (level < 0) {
             hls.nextLevel = -1
           } else {
             hls.currentLevel = level
+            if (switchListener !== undefined) {
+              switchListener.onSwitch()
+              const onFragChanged: HlsListener = (_event, data) => {
+                if (data?.frag?.level === level) {
+                  stopWaiting()
+                  switchListener.onSwitchPlaying()
+                }
+              }
+              const stopWaiting = () => {
+                hls.off(Hls.Events.FRAG_CHANGED, onFragChanged)
+                stopWaitingRef.current = null
+              }
+              hls.on(Hls.Events.FRAG_CHANGED, onFragChanged)
+              stopWaitingRef.current = stopWaiting
+            }
           }
           setSelectCount((count) => count + 1)
         }
       },
     }
-  }, [readHls, snapshot])
+  }, [readHls, snapshot, switchListener])
 }
