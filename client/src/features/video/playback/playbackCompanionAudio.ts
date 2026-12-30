@@ -37,12 +37,10 @@ const TIMELINE_TIMEOUT_MS = 5000
 const SEEK_VIDEO_TIMEOUT_MS = 5000
 /** How long the silent audio may take to load the position of the picture. */
 const SEEK_AUDIO_TIMEOUT_MS = 3000
-/** How long the audio stays silent when the video stopped after a quality was fixed. */
-const QUALITY_SWITCH_TIMEOUT_MS = 8000
-/** How long after a quality was fixed a stop of the video is silenced, at most. */
+/** How long the audio stays paused while the video waits for data after a quality was fixed. */
+const QUALITY_SWITCH_HOLD_MS = 8000
+/** How long after a quality was fixed the video is watched for a wait for data, at most. */
 const QUALITY_SWITCH_WATCH_MS = 15_000
-/** How long the video has to stay still to count as stopped. */
-const STOPPED_VIDEO_MS = 500
 
 /**
  * After a seek while playing, the audio is silent until the picture moves at the target (`video`),
@@ -56,11 +54,13 @@ interface SeekSilence {
   videoTime: number
 }
 
-/** After a quality was fixed, until that quality plays: watches the video for a stop. */
+/** After a quality was fixed, until that quality plays: watches the video for a wait for data. */
 interface SwitchWatch {
   since: number
-  videoTime: number
-  movedAt: number
+  /** When the audio was paused because the video lacks data; null while it plays. */
+  heldSince: number | null
+  /** The chosen quality plays: the watch ends once the audio plays again. */
+  isDone: boolean
 }
 
 function isInPictureInPicture(video: HTMLVideoElement): boolean {
@@ -236,6 +236,7 @@ export class CompanionAudio {
   }
 
   seek(time: number): void {
+    this.releaseSwitchHold()
     this.switchWatch = null
     this.corrector.restart()
     this.input.video.currentTime = time
@@ -248,14 +249,18 @@ export class CompanionAudio {
   /** The video alone was reloaded, as on a quality switch: aligns the audio as after a seek. */
   restartDriftCorrection(): void {
     this.corrector.restart()
-    // hls.js plays what it has loaded until the chosen quality plays, and the video may stop between.
-    const now = performance.now()
-    this.switchWatch = { since: now, videoTime: this.input.video.currentTime, movedAt: now }
+    // hls.js plays what it has loaded until the chosen quality plays, and the video may wait between.
+    this.releaseSwitchHold()
+    this.switchWatch = { since: performance.now(), heldSince: null, isDone: false }
   }
 
   /** The quality chosen before `restartDriftCorrection` plays. */
   videoReloaded(): void {
-    this.switchWatch = null
+    if (this.switchWatch?.heldSince === null) {
+      this.switchWatch = null
+    } else if (this.switchWatch !== null) {
+      this.switchWatch.isDone = true
+    }
   }
 
   setPlaybackRate(rate: number): void {
@@ -300,28 +305,56 @@ export class CompanionAudio {
    * The audio plays on while the video loads, so it would sound ahead of the picture: it stays silent
    * until the video moves from `videoTime`, and is then moved to the picture (requirements.md 6.4).
    */
-  private silenceUntilVideoMoves(videoTime: number, timeoutMs = SEEK_VIDEO_TIMEOUT_MS): void {
+  private silenceUntilVideoMoves(videoTime: number): void {
     if (!this.audio.paused && this.isVideoShown()) {
-      this.silence = { stage: 'video', since: performance.now(), timeoutMs, videoTime }
+      this.silence = {
+        stage: 'video',
+        since: performance.now(),
+        timeoutMs: SEEK_VIDEO_TIMEOUT_MS,
+        videoTime,
+      }
       this.applyMuted()
     } else {
       this.endSilence()
     }
   }
 
-  /** Silences a stop of the video after a quality was fixed (requirements.md 8.6). */
+  /**
+   * Pauses the audio alone while the video waits for data after a quality was fixed, so that no
+   * drift builds up (requirements.md 8.6).
+   */
   private watchSwitch(watch: SwitchWatch): void {
     const { video } = this.input
     const now = performance.now()
-    if (now - watch.since >= QUALITY_SWITCH_WATCH_MS) {
-      this.switchWatch = null
-    } else if (video.currentTime !== watch.videoTime) {
-      watch.videoTime = video.currentTime
-      watch.movedAt = now
-    } else if (now - watch.movedAt >= STOPPED_VIDEO_MS) {
-      this.switchWatch = null
-      this.silenceUntilVideoMoves(video.currentTime, QUALITY_SWITCH_TIMEOUT_MS)
+    const hasData = video.readyState >= HTMLMediaElement.HAVE_FUTURE_DATA && !video.seeking
+    if (watch.heldSince === null) {
+      if (watch.isDone || now - watch.since >= QUALITY_SWITCH_WATCH_MS) {
+        this.switchWatch = null
+      } else if (!hasData && !this.audio.paused && !video.paused) {
+        watch.heldSince = now
+        this.corrector.interrupt()
+        this.audio.pause()
+      }
+      return
     }
+    const hasWaitedLong = now - watch.heldSince >= QUALITY_SWITCH_HOLD_MS
+    if (hasData || hasWaitedLong) {
+      this.releaseSwitchHold()
+      if (watch.isDone || hasWaitedLong) {
+        this.switchWatch = null
+      }
+    }
+  }
+
+  /** Plays the audio paused by `watchSwitch` again. */
+  private releaseSwitchHold(): void {
+    const watch = this.switchWatch
+    if (watch === null || watch.heldSince === null) {
+      return
+    }
+    watch.heldSince = null
+    this.corrector.restart()
+    void this.audio.play().catch(() => undefined)
   }
 
   private applyMuted(): void {
@@ -452,7 +485,10 @@ export class CompanionAudio {
 
   private readonly handleAudioPause = () => {
     this.corrector.interrupt()
-    this.input.video.pause()
+    // The audio paused alone while the video waits for data keeps the video loading.
+    if ((this.switchWatch?.heldSince ?? null) === null) {
+      this.input.video.pause()
+    }
   }
 
   private readonly handleVisibilityChange = () => {
@@ -484,11 +520,11 @@ export class CompanionAudio {
       return
     }
     this.applyPendingPosition()
+    if (this.switchWatch !== null && this.isVideoShown()) {
+      this.watchSwitch(this.switchWatch)
+    }
     if (audio.paused || !this.isVideoShown()) {
       return
-    }
-    if (this.silence === null && this.switchWatch !== null) {
-      this.watchSwitch(this.switchWatch)
     }
     if (this.silence !== null) {
       this.followSilence(this.silence)

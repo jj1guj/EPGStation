@@ -392,63 +392,82 @@ describe('CompanionAudio', () => {
         const created = create({ video, audio })
         await created.companion.play()
         created.companion.restartDriftCorrection()
-        let stalled = false
         const advance = (seconds: number) => {
           for (let step = 0; step < seconds * 4; step += 1) {
-            audio.currentTime += 0.25
-            video.currentTime += video.paused || stalled ? 0 : 0.25
+            audio.currentTime += audio.paused ? 0 : 0.25
+            video.currentTime += video.paused || video.readyState < 3 ? 0 : 0.25
             vi.advanceTimersByTime(250)
           }
         }
-        const stall = (value: boolean) => {
-          stalled = value
+        const lackData = (lacks: boolean) => {
+          set(video, { readyState: lacks ? 1 : 4 })
         }
 
-        return { ...created, advance, stall }
+        return { ...created, advance, lackData }
       }
 
       it('keeps the sound while the video plays what hls.js has loaded', async () => {
         const { audio, advance } = await switchQuality()
         advance(3)
 
+        expect(audio.paused).toBe(false)
         expect(audio.muted).toBe(false)
       })
 
-      it('silences the audio while the video stops, and sounds it at the picture again', async () => {
-        const { companion, video, audio, advance, stall } = await switchQuality()
+      it('pauses the audio alone while the video waits for data, and plays it again', async () => {
+        const { video, audio, advance, lackData } = await switchQuality()
         advance(1)
-        stall(true)
+        lackData(true)
         advance(1)
-        expect(audio.muted).toBe(true)
-
-        stall(false)
-        companion.videoReloaded()
-        advance(0.25)
-        expect(video.paused).toBe(true)
-        expect(audio.currentTime).toBe(video.currentTime)
-        advance(0.25)
-        expect(audio.muted).toBe(false)
+        expect(audio.paused).toBe(true)
         expect(video.paused).toBe(false)
+
+        lackData(false)
+        advance(0.25)
+        expect(audio.paused).toBe(false)
+        expect(audio.currentTime - video.currentTime).toBeLessThan(0.3)
       })
 
-      it('sounds the audio after 8 seconds when the video does not move', async () => {
-        const { audio, advance, stall } = await switchQuality()
-        stall(true)
-        advance(8.25)
-        expect(audio.muted).toBe(true)
+      it('plays the audio again after 8 seconds when the video gets no data', async () => {
+        const { audio, advance, lackData } = await switchQuality()
+        lackData(true)
+        advance(7.5)
+        expect(audio.paused).toBe(true)
 
-        advance(0.5)
-        expect(audio.muted).toBe(false)
+        advance(1)
+        expect(audio.paused).toBe(false)
       })
 
-      it('leaves a stop after the chosen quality plays to the usual handling', async () => {
-        const { companion, audio, advance, stall } = await switchQuality()
+      it('leaves a wait for data after the chosen quality plays to the usual handling', async () => {
+        const { companion, audio, advance, lackData } = await switchQuality()
         advance(1)
         companion.videoReloaded()
-        stall(true)
-        advance(2)
+        lackData(true)
+        advance(1)
 
-        expect(audio.muted).toBe(false)
+        expect(audio.paused).toBe(false)
+      })
+
+      it('plays the audio again for a seek during the wait', async () => {
+        const { companion, audio, advance, lackData } = await switchQuality()
+        lackData(true)
+        advance(1)
+        companion.seek(100)
+
+        expect(audio.paused).toBe(false)
+        expect(audio.muted).toBe(true)
+      })
+
+      it('keeps everything paused for a pause during the wait', async () => {
+        const { companion, video, audio, advance, lackData } = await switchQuality()
+        lackData(true)
+        advance(1)
+        companion.pause()
+        lackData(false)
+        advance(1)
+
+        expect(audio.paused).toBe(true)
+        expect(video.paused).toBe(true)
       })
     })
 
