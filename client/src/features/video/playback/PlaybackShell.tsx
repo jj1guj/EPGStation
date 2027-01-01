@@ -346,7 +346,11 @@ export function PlaybackPlayerContainer({
     }),
     [],
   )
-  const syncDiagnostics = usePlaybackSyncDiagnostics(syncDiagnosticsSourceRef, isCompanionActive)
+  const syncDiagnostics = usePlaybackSyncDiagnostics(
+    syncDiagnosticsSourceRef,
+    isCompanionActive,
+    readinessUrl,
+  )
   // The delay of the sound output, chosen in the settings (requirements.md 8.7).
   const outputDelay = useSyncExternalStore(subscribeOutputDelay, readOutputDelay)
   const audioDelay = useMemo<PlaybackQualityChoice | undefined>(

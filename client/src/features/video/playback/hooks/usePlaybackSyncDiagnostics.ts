@@ -2,21 +2,33 @@ import { useEffect, useState, type RefObject } from 'react'
 import type { CompanionDiagnostics } from '../playbackCompanionAudio'
 
 const READ_INTERVAL_MS = 250
+const REPORT_INTERVAL_MS = 5000
 
 export interface SyncDiagnosticsSource {
   diagnostics: () => CompanionDiagnostics
 }
 
-/** `+0.35s 無音 v4/a4`: the drift of the audio, the correction under way and the ready states. */
+/**
+ * `+0.35s 無音 v4/a4 表示遅れ0.18s 時刻差12.30s`: the drift of the audio, the correction under way,
+ * the ready states, the lag of the picture on the screen and, for live, the offset of the audio.
+ */
 export function formatSyncDiagnostics({
   drift,
   state,
   videoReadyState,
   audioReadyState,
+  pictureLag,
+  offset,
 }: CompanionDiagnostics): string {
   const seconds = Number.isFinite(drift) ? `${drift >= 0 ? '+' : ''}${drift.toFixed(2)}s` : '?s'
 
-  return [seconds, state, `v${videoReadyState}/a${audioReadyState}`]
+  return [
+    seconds,
+    state,
+    `v${videoReadyState}/a${audioReadyState}`,
+    `表示遅れ${pictureLag.toFixed(2)}s`,
+    offset === null ? null : `時刻差${offset.toFixed(2)}s`,
+  ]
     .filter((part) => part !== null)
     .join(' ')
 }
@@ -28,6 +40,8 @@ export function formatSyncDiagnostics({
 export function usePlaybackSyncDiagnostics(
   companionRef: RefObject<SyncDiagnosticsSource | null>,
   isActive: boolean,
+  /** Where the diagnostics are sent every 5 seconds, to be read from the server's access log. */
+  reportUrl?: string,
 ): string | null {
   const [text, setText] = useState<string | null>(null)
 
@@ -35,15 +49,26 @@ export function usePlaybackSyncDiagnostics(
     if (!isActive) {
       return
     }
+    let last: string | null = null
     const timerId = setInterval(() => {
       const companion = companionRef.current
-      setText(companion === null ? null : formatSyncDiagnostics(companion.diagnostics()))
+      last = companion === null ? null : formatSyncDiagnostics(companion.diagnostics())
+      setText(last)
     }, READ_INTERVAL_MS)
+    const reportTimerId = setInterval(() => {
+      if (reportUrl !== undefined && last !== null) {
+        const separator = reportUrl.includes('?') ? '&' : '?'
+        void fetch(`${reportUrl}${separator}syncdiag=${encodeURIComponent(last)}`).catch(
+          () => undefined,
+        )
+      }
+    }, REPORT_INTERVAL_MS)
 
     return () => {
       clearInterval(timerId)
+      clearInterval(reportTimerId)
     }
-  }, [companionRef, isActive])
+  }, [companionRef, isActive, reportUrl])
 
   return isActive ? text : null
 }

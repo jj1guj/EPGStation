@@ -501,6 +501,8 @@ describe('CompanionAudio', () => {
         state: null,
         videoReadyState: 3,
         audioReadyState: 4,
+        pictureLag: 0,
+        offset: null,
       })
     })
 
@@ -521,6 +523,64 @@ describe('CompanionAudio', () => {
       vi.advanceTimersByTime(250)
 
       expect(companion.diagnostics().state).toBe('音声停止')
+    })
+  })
+
+  describe('[AC 6.4] the picture on the screen', () => {
+    /** A video that reports its frames like iOS: shown later than its currentTime says. */
+    function withFrames(video: FakeMedia) {
+      let callback:
+        | ((now: number, metadata: { mediaTime: number; expectedDisplayTime: number }) => void)
+        | null = null
+      Object.assign(video, {
+        requestVideoFrameCallback: vi.fn((next: typeof callback) => {
+          callback = next
+          return 1
+        }),
+        cancelVideoFrameCallback: vi.fn(),
+      })
+      return (mediaTime: number, displayInMs = 0) => {
+        const now = performance.now()
+        callback?.(now, { mediaTime, expectedDisplayTime: now + displayInMs })
+      }
+    }
+
+    it('measures the drift from the frame on the screen', async () => {
+      const video = fakeMedia('video', { currentTime: 10 })
+      const audio = fakeMedia('audio', { currentTime: 10 })
+      const showFrame = withFrames(video)
+      const { companion } = create({ video, audio })
+      await companion.play()
+      showFrame(9.8)
+
+      expect(companion.diagnostics().drift).toBeCloseTo(0.2)
+      expect(companion.diagnostics().pictureLag).toBeCloseTo(0.2)
+    })
+
+    it('uses the currentTime without a recent frame', async () => {
+      const video = fakeMedia('video', { currentTime: 10 })
+      const audio = fakeMedia('audio', { currentTime: 10 })
+      const showFrame = withFrames(video)
+      const { companion } = create({ video, audio })
+      await companion.play()
+      showFrame(9.8)
+      vi.advanceTimersByTime(600)
+
+      expect(companion.diagnostics().pictureLag).toBe(0)
+    })
+
+    it('seeks the video ahead by the lag of the picture', async () => {
+      const video = fakeMedia('video', { currentTime: 6 })
+      const audio = fakeMedia('audio', { currentTime: 10 })
+      const showFrame = withFrames(video)
+      const { companion } = create({ video, audio })
+      await companion.play()
+      for (let step = 0; step < 8; step += 1) {
+        showFrame(video.currentTime - 0.3)
+        vi.advanceTimersByTime(250)
+      }
+
+      expect(video.currentTime).toBeGreaterThan(10.25)
     })
   })
 

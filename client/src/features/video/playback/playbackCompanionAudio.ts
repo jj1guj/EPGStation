@@ -17,6 +17,10 @@ export interface CompanionDiagnostics {
   state: '無音' | '音声停止' | '映像停止' | '映像加速' | null
   videoReadyState: number
   audioReadyState: number
+  /** Seconds the picture on the screen is behind the video's currentTime. */
+  pictureLag: number
+  /** Live: seconds to add to a time of the video to get the time of the audio; else null. */
+  offset: number | null
 }
 
 export interface CompanionAudioInput {
@@ -44,6 +48,9 @@ const TICK_MS = 250
 const FOREGROUND_GRACE_MS = 1000
 /** How long a playing audio may go without a time that matches the video's. */
 const TIMELINE_TIMEOUT_MS = 5000
+/** A frame older than this no longer tells where the picture on the screen is. */
+const FRAME_STALE_MS = 500
+
 /** How long the audio stays silent after a seek, waiting for the picture to move at the target. */
 const SEEK_VIDEO_TIMEOUT_MS = 5000
 /** How long the silent audio may take to load the position of the picture. */
@@ -98,6 +105,9 @@ export class CompanionAudio {
   private isMutedByUser: boolean
   private silence: SeekSilence | null = null
   private switchWatch: SwitchWatch | null = null
+  /** The last frame the video put on the screen, from requestVideoFrameCallback. */
+  private frame: { mediaTime: number; displayAt: number } | null = null
+  private frameCallbackId: number | null = null
   /** The speed last written to the video, to tell a drift correction from the app's own change. */
   private commandedRate: number
   private readonly corrector: DriftCorrector
@@ -140,7 +150,8 @@ export class CompanionAudio {
         this.setVideoRate(this.rate * factor)
       },
       seekVideo: (aheadSeconds) => {
-        video.currentTime = this.currentTime + (audio.paused ? 0 : aheadSeconds * this.rate)
+        video.currentTime =
+          this.currentTime + this.pictureLag() + (audio.paused ? 0 : aheadSeconds * this.rate)
       },
       pauseVideo: () => {
         video.pause()
@@ -170,6 +181,7 @@ export class CompanionAudio {
     )
     document.addEventListener('visibilitychange', this.handleVisibilityChange, { signal })
     this.timerId = setInterval(this.tick, TICK_MS)
+    this.watchFrames()
   }
 
   detach(): void {
@@ -178,6 +190,10 @@ export class CompanionAudio {
     }
     this.isDetached = true
     clearInterval(this.timerId)
+    if (this.frameCallbackId !== null) {
+      this.input.video.cancelVideoFrameCallback(this.frameCallbackId)
+      this.frameCallbackId = null
+    }
     this.abortController.abort()
     this.corrector.interrupt()
     this.audio.pause()
@@ -263,7 +279,7 @@ export class CompanionAudio {
     const drift =
       this.needsStartAlignment || offset === null
         ? Number.NaN
-        : this.audio.currentTime - offset - video.currentTime
+        : this.audio.currentTime - offset - this.pictureTime()
     const state =
       this.silence !== null
         ? '無音'
@@ -280,6 +296,8 @@ export class CompanionAudio {
       state,
       videoReadyState: video.readyState,
       audioReadyState: this.audio.readyState,
+      pictureLag: this.pictureLag(),
+      offset: this.input.timeline === 'offset' ? offset : null,
     }
   }
 
@@ -455,6 +473,35 @@ export class CompanionAudio {
     }
   }
 
+  /** Follows the frames the video puts on the screen (requirements.md 6.4). */
+  private watchFrames(): void {
+    const { video } = this.input
+    if (this.isDetached || !('requestVideoFrameCallback' in video)) {
+      return
+    }
+    this.frameCallbackId = video.requestVideoFrameCallback((_now, metadata) => {
+      this.frame = { mediaTime: metadata.mediaTime, displayAt: metadata.expectedDisplayTime }
+      this.watchFrames()
+    })
+  }
+
+  /** Where the picture on the screen is, in the video's media time. */
+  private pictureTime(): number {
+    const { video } = this.input
+    const frame = this.frame
+    const now = performance.now()
+    if (frame === null || now - frame.displayAt > FRAME_STALE_MS || video.paused || video.seeking) {
+      return video.currentTime
+    }
+
+    return frame.mediaTime + ((now - frame.displayAt) / 1000) * video.playbackRate
+  }
+
+  /** Seconds the picture on the screen is behind the video's currentTime. */
+  private pictureLag(): number {
+    return this.input.video.currentTime - this.pictureTime()
+  }
+
   /** Gives the audio up when its time cannot be matched to the video's (requirements.md 6.6). */
   private watchTimeline(): void {
     if (this.input.timeline !== 'offset' || this.isTimelineLost) {
@@ -579,7 +626,7 @@ export class CompanionAudio {
     const isPositionKnown =
       !this.needsStartAlignment && this.pendingSeekTime === null && this.readOffset() !== null
     if (isPositionKnown && !audio.seeking && !video.seeking && !video.ended) {
-      this.corrector.update((this.currentTime - video.currentTime) / this.rate)
+      this.corrector.update((this.currentTime - this.pictureTime()) / this.rate)
     }
   }
 }
