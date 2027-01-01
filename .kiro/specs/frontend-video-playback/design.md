@@ -141,7 +141,7 @@ client/src/
 - `playbackLiveWindow.ts` / `hooks/useLiveSeekWindow.ts` — live HLS の巻き戻し範囲（10a）。前者は hls.js の playlist 情報または `video.seekable` から範囲を求め、段階的に進む範囲を滑らかにする（`createLiveWindowStabilizer`）pure helper、後者は再生中の player から 1 秒ごとと `timeupdate` ごとに範囲を読み直す hook。hls.js は live の `video.seekable` の始点を playlist に合わせて動かさないため、hls.js で再生しているときは hls.js の `latestLevelDetails` と `liveSyncPosition` を使う。
 - `playbackCompanionAudio.ts` / `playbackRecordedCompanionAudio.ts` / `hooks/usePlaybackCompanionAudio.ts` — iPhone・iPad で音声を鳴らす `<audio>` と、mute した `<video>` の同期（要求 6）。`CompanionAudio` は recorded HLS と live HLS の、`RecordedCompanionAudio` は recorded direct の同期の規則を持つ。hook は対象の判定、class と音声の URL の選択、media URL ごとの装着と解除を行う。
 - `playbackLiveTimeline.ts` — live HLS の `<video>` と音声要素の時刻の対応（要求 6 の 5）。`CompanionAudio` に `getAudioOffset` として渡す。`CompanionAudio` は live HLS の時刻（`timeline: 'offset'`）を、音声要素の時刻からこの差を引いて `<video>` の時刻に換算する。
-- `playbackDriftCorrector.ts` — recorded HLS と live HLS で、音声要素に対する `<video>` のずれを、映像が止まる回数を最小にして直す規則（要求 6 の 4）。`CompanionAudio` が 250ms ごとにずれを渡す。速度と一時停止による補正と、seek による補正は、別々の間隔で延ばす。user の seek、画質の切り替え、background からの復帰では `DriftCorrector.restart()` で補正を始め直し、その後 10 秒の間は 0.25 秒を超えるずれを seek で直す。再生速度の変更などで補正を測り直すだけのときは `reset()` を使う。user の seek の後の無音（要求 6 の 4）は `CompanionAudio` が持つ。`CompanionAudio` は user の mute と音量を `sound` として受け取り、無音の間も user の mute を覚えておく。歯車で画質を固定したときは、`usePlaybackHlsLevels` が選んだ直後に `onSwitch`、その画質の fragment の再生が始まった（`FRAG_CHANGED`）ときに `onSwitchPlaying` を呼ぶ。`PlaybackShell` は前者で `CompanionAudio.restartDriftCorrection()`（補正を始め直し、`<video>` が data 待ちの間は音声要素を一時停止する見張りを始める）、後者で `CompanionAudio.videoReloaded()`（見張りを終える）を呼ぶ（要求 8 の 6）。
+- `playbackDriftCorrector.ts` — recorded HLS と live HLS で、音声要素に対する `<video>` のずれを、映像が止まる回数を最小にして直す規則（要求 6 の 4）。`CompanionAudio` が 250ms ごとにずれを渡す。速度と一時停止による補正と、seek による補正は、別々の間隔で延ばす。user の seek、画質の切り替え、background からの復帰では `DriftCorrector.restart()` で補正を始め直し、その後 10 秒の間は 0.25 秒を超えるずれを seek で直す。再生速度の変更などで補正を測り直すだけのときは `reset()` を使う。user の seek の後の無音（要求 6 の 4）は `CompanionAudio` が持つ。`CompanionAudio` は user の mute と音量を `sound` として受け取り、無音の間も user の mute を覚えておく。歯車で画質を固定したときは、`usePlaybackHlsLevels` が選んだ直後に `onSwitch`、その画質の fragment の再生が始まった（`FRAG_CHANGED`）ときに `onSwitchPlaying` を呼ぶ。`PlaybackShell` は前者で `CompanionAudio.restartDriftCorrection()`（補正を始め直し、`<video>` が data 待ちの間は音声要素を一時停止する見張りを始める）、後者で `CompanionAudio.videoReloaded()`（見張りを終える）を呼ぶ（要求 8 の 6）。`自動` の間に別の画質の fragment の再生が始まると、`usePlaybackHlsLevels` は `onAutoSwitchPlaying` を呼び、`PlaybackShell` は `CompanionAudio.pictureSwitched()`（`DriftCorrector.restart()`）を呼ぶ。画質の固定とは別に、`CompanionAudio` は再生中の `<video>` が再生できる状態でないまま 1 秒続くと、同じ仕組みで音声要素を一時停止し、`<video>` が再生できる状態に戻るまで（期限なし）待つ（要求 6 の 4）。page が hidden になったときは、どちらの一時停止もやめて音声要素を鳴らす。
 - `hooks/usePlaybackWakeLock.ts` — 音声要素で再生している間の画面の点灯維持（要求 6 の 12）。
 - `playbackHlsLevels.ts` / `hooks/usePlaybackHlsLevels.ts` — hls.js の画質の一覧と固定（要求 8 の 6）。前者は hls.js の `levels` から一覧と現在の画質を求め、後者は hls.js の `MANIFEST_PARSED`・`LEVELS_UPDATED`・`LEVEL_SWITCHING` で一覧を作り直し、固定する画質は `currentLevel` に渡し（読み込み済みの部分を捨てて今の位置から読み直す）、`自動` は `nextLevel` に `-1` を渡す（読み込み済みの部分はそのまま使う）。
 - `playbackOutputDelay.ts` — `音の遅れ`（要求 6 の 13、要求 8 の 7）の選べる値、`localStorage` の読み書き、変更の通知。`CompanionAudio` は音声要素と `<video>` の時刻の差（`readOffset`）に、`RecordedCompanionAudio` は音声要素の位置の読み書き（`audioTime`・`moveAudio`）に、この秒数を足す。`usePlaybackCompanionAudio` は変更の通知を受けると、今の位置へ seek して合わせ直す。
@@ -292,7 +292,7 @@ path を二重に結合しない。
 | -------- | ----------------------------------- | ----------- | ------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------- |
 | GET      | /streams/live/:channelId/hls        | mode        | live HLS stream session                                | HLS start failure controlled playback error                                                                 |
 | GET      | /streams/recorded/:videoFileId/hls  | ss/mode     | recorded HLS stream session                            | HLS start failure controlled playback error                                                                 |
-| PUT      | /streams/:streamId/keep             | none        | `{ code: 200 }`                                        | catch/snackbar を追加しない。失敗は無視し（snackbar も log も出さない）、route leave cleanup を妨げない |
+| PUT      | /streams/:streamId/keep             | none        | `{ code: 200 }`                                        | catch/snackbar を追加しない。snackbar も log も出さず、stream が残っているかを確かめる（要求 3 の 19） |
 | DELETE   | /streams/:streamId                  | none        | `{ code: 200 }`                                        | cleanup is idempotent; failure does not block route leave                                                   |
 | GET      | /streams/live/:channelId/m2tsll     | mode        | direct live M2TS-LL stream                             | unsupported/platform error if not playable                                                                  |
 | GET      | /streams/live/:channelId/webm       | mode        | direct live WebM stream                                | unsupported/platform error if not playable                                                                  |
@@ -412,8 +412,14 @@ result だけを共有する。
   閉じる目的）。safety net に達した場合、および readiness polling 自体の fetch failure
   （network/HTTP エラー）の場合は、いずれも汎用の `HLS_READINESS_FAILURE_MESSAGE` で recoverable
   error state へ落ちる。
-- keep は `PUT /streams/:streamId/keep` interval。keep
-  failure は catch/snackbar を追加せず、次回 keep または route leave cleanup に委ねる。stop は
+- keep は `PUT /streams/:streamId/keep` interval（10 秒）。keep failure は catch/snackbar を追加しない。
+  ready の後の keep failure では、`HlsLifecycleController` が keep interval を止め、1 秒ごとに
+  `fetchStreams()` で stream が残っているかを確かめる（要求 3 の 19）。残っていれば keep を送って
+  interval に戻り、`fetchStreams()` が失敗する間は確かめ続ける。stream が無ければ、snapshot を
+  `state: 'ready'` のまま `isLost: true` にする。`PlaybackShell` はこれを受けて
+  `usePlaybackSeek` の `restartAtCurrentPosition()` を呼び、recorded streaming は今の位置の `ss`、
+  live は同じ start URL で `usePlaybackLifecycle` の `restartPlaybackAt()` から stream を開き直す。
+  `restartPlaybackAt()` は同じ URL でも開き直す。stop は
   `DELETE /streams/:streamId`。
 - readiness wait、keep interval、duration timer、subtitle renderer は abortable resource として route leave / source
   change / seek restart で破棄する。`playbackLifecycleControllerBase.ts` の `stop()` は `readinessTimerId` /

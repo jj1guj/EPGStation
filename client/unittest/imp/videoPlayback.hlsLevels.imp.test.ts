@@ -68,7 +68,11 @@ describe('quality list of a multi-quality HLS stream', () => {
 
 function renderLevels(
   hls: FakeHls | null,
-  listener?: { onSwitch: () => void; onSwitchPlaying: () => void },
+  listener?: {
+    onSwitch: () => void
+    onSwitchPlaying: () => void
+    onAutoSwitchPlaying?: () => void
+  },
 ) {
   return renderHook(
     ({ url }: { url: string | undefined }) =>
@@ -153,6 +157,37 @@ describe('usePlaybackHlsLevels', () => {
     })
 
     expect(listener.onSwitch).not.toHaveBeenCalled()
+  })
+
+  it('[AC 8.6] reports a fragment of another quality that 自動 chose, once it plays', () => {
+    const hls = new FakeHls()
+    hls.levels = LEVELS
+    const listener = { onSwitch: vi.fn(), onSwitchPlaying: vi.fn(), onAutoSwitchPlaying: vi.fn() }
+    renderLevels(hls, listener)
+
+    hls.emit(Hls.Events.FRAG_CHANGED, { frag: { level: 4 } })
+    hls.emit(Hls.Events.FRAG_CHANGED, { frag: { level: 4 } })
+    expect(listener.onAutoSwitchPlaying).not.toHaveBeenCalled()
+    hls.emit(Hls.Events.FRAG_CHANGED, { frag: { level: 3 } })
+    hls.emit(Hls.Events.FRAG_CHANGED, { frag: { level: 3 } })
+
+    expect(listener.onAutoSwitchPlaying).toHaveBeenCalledTimes(1)
+  })
+
+  it('[AC 8.6] leaves the switch to a fixed quality to its own report', () => {
+    const hls = new FakeHls()
+    hls.levels = LEVELS
+    const listener = { onSwitch: vi.fn(), onSwitchPlaying: vi.fn(), onAutoSwitchPlaying: vi.fn() }
+    const { result } = renderLevels(hls, listener)
+    hls.emit(Hls.Events.FRAG_CHANGED, { frag: { level: 4 } })
+
+    act(() => {
+      result.current?.onSelect(2)
+    })
+    hls.emit(Hls.Events.FRAG_CHANGED, { frag: { level: 3 } })
+
+    expect(listener.onSwitchPlaying).toHaveBeenCalledTimes(1)
+    expect(listener.onAutoSwitchPlaying).not.toHaveBeenCalled()
   })
 
   it('stops listening to hls.js when the stream goes away', () => {

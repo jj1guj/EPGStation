@@ -59,6 +59,8 @@ const SEEK_AUDIO_TIMEOUT_MS = 3000
 const QUALITY_SWITCH_HOLD_MS = 8000
 /** How long after a quality was fixed the video is watched for a wait for data, at most. */
 const QUALITY_SWITCH_WATCH_MS = 15_000
+/** How long the playing video may lack data before the audio is paused to wait for it. */
+const STALL_HOLD_AFTER_MS = 1000
 
 /**
  * After a seek while playing, the audio is silent until the picture moves at the target (`video`),
@@ -72,13 +74,18 @@ interface SeekSilence {
   videoTime: number
 }
 
-/** After a quality was fixed, until that quality plays: watches the video for a wait for data. */
+/**
+ * Watches the video for a wait for data: after a quality was fixed, until that quality plays, or
+ * while the video lacks data for a second (the audio is then already paused).
+ */
 interface SwitchWatch {
   since: number
   /** When the audio was paused because the video lacks data; null while it plays. */
   heldSince: number | null
   /** The chosen quality plays: the watch ends once the audio plays again. */
   isDone: boolean
+  /** The audio plays again after `QUALITY_SWITCH_HOLD_MS` even if the video still lacks data. */
+  hasTimeLimit: boolean
 }
 
 function isInPictureInPicture(video: HTMLVideoElement): boolean {
@@ -105,6 +112,8 @@ export class CompanionAudio {
   private isMutedByUser: boolean
   private silence: SeekSilence | null = null
   private switchWatch: SwitchWatch | null = null
+  /** When the playing video began to lack data, outside a `switchWatch`. */
+  private stalledSince: number | null = null
   /** The last frame the video put on the screen, from requestVideoFrameCallback. */
   private frame: { mediaTime: number; displayAt: number } | null = null
   private frameCallbackId: number | null = null
@@ -205,8 +214,9 @@ export class CompanionAudio {
 
   /** Starts over with a new source of the audio, moved to the video's position. */
   restart(): void {
-    const wasPlaying = !this.audio.paused
+    const wasPlaying = !this.audio.paused || (this.switchWatch?.heldSince ?? null) !== null
     this.switchWatch = null
+    this.stalledSince = null
     this.endSilence()
     this.corrector.reset()
     this.needsStartAlignment = this.input.timeline !== 'same'
@@ -215,6 +225,11 @@ export class CompanionAudio {
     if (wasPlaying) {
       void this.play().catch(() => undefined)
     }
+  }
+
+  /** The audio is paused only to wait for data of the video; to the user it still plays. */
+  get isAudioWaitingForVideo(): boolean {
+    return (this.switchWatch?.heldSince ?? null) !== null
   }
 
   get playbackRate(): number {
@@ -257,6 +272,7 @@ export class CompanionAudio {
 
   pause(): void {
     this.switchWatch = null
+    this.stalledSince = null
     this.endSilence()
     this.audio.pause()
     this.input.video.pause()
@@ -265,6 +281,7 @@ export class CompanionAudio {
   seek(time: number): void {
     this.releaseSwitchHold()
     this.switchWatch = null
+    this.stalledSince = null
     this.corrector.restart()
     this.input.video.currentTime = time
     this.needsStartAlignment = false
@@ -306,7 +323,20 @@ export class CompanionAudio {
     this.corrector.restart()
     // hls.js plays what it has loaded until the chosen quality plays, and the video may wait between.
     this.releaseSwitchHold()
-    this.switchWatch = { since: performance.now(), heldSince: null, isDone: false }
+    this.switchWatch = {
+      since: performance.now(),
+      heldSince: null,
+      isDone: false,
+      hasTimeLimit: true,
+    }
+  }
+
+  /**
+   * hls.js plays another quality that it chose by itself: iOS may stop the picture where its size
+   * changes, so the drift correction starts over (requirements.md 8.6).
+   */
+  pictureSwitched(): void {
+    this.corrector.restart()
   }
 
   /** The quality chosen before `restartDriftCorrection` plays. */
@@ -393,7 +423,7 @@ export class CompanionAudio {
       }
       return
     }
-    const hasWaitedLong = now - watch.heldSince >= QUALITY_SWITCH_HOLD_MS
+    const hasWaitedLong = watch.hasTimeLimit && now - watch.heldSince >= QUALITY_SWITCH_HOLD_MS
     if (hasData || hasWaitedLong) {
       this.releaseSwitchHold()
       if (watch.isDone || hasWaitedLong) {
@@ -402,7 +432,30 @@ export class CompanionAudio {
     }
   }
 
-  /** Plays the audio paused by `watchSwitch` again. */
+  /**
+   * Pauses the audio alone once the playing video has lacked data for a second, until the video has
+   * data again; otherwise the audio plays on what it has loaded, as while the network is away, and
+   * the drift grows without end (requirements.md 6.4).
+   */
+  private watchStall(): void {
+    const { video } = this.input
+    const lacksData = video.readyState < HTMLMediaElement.HAVE_FUTURE_DATA
+    if (this.switchWatch !== null || video.paused || video.seeking || video.ended || !lacksData) {
+      this.stalledSince = null
+      return
+    }
+    const now = performance.now()
+    this.stalledSince ??= now
+    if (now - this.stalledSince < STALL_HOLD_AFTER_MS) {
+      return
+    }
+    this.stalledSince = null
+    this.switchWatch = { since: now, heldSince: now, isDone: true, hasTimeLimit: false }
+    this.corrector.interrupt()
+    this.audio.pause()
+  }
+
+  /** Plays the audio paused by `watchSwitch` or `watchStall` again. */
   private releaseSwitchHold(): void {
     const watch = this.switchWatch
     if (watch === null || watch.heldSince === null) {
@@ -579,6 +632,10 @@ export class CompanionAudio {
   private readonly handleVisibilityChange = () => {
     const { video } = this.input
     if (!this.isVideoShown()) {
+      // The audio plays on in the background, where the video does not play anyway.
+      this.releaseSwitchHold()
+      this.switchWatch = null
+      this.stalledSince = null
       this.corrector.interrupt()
       video.pause()
       return
@@ -622,6 +679,10 @@ export class CompanionAudio {
     }
     if (video.paused && !video.ended && !this.corrector.isHolding) {
       this.playVideo()
+    }
+    this.watchStall()
+    if (audio.paused) {
+      return
     }
     const isPositionKnown =
       !this.needsStartAlignment && this.pendingSeekTime === null && this.readOffset() !== null

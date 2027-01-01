@@ -55,7 +55,10 @@ export interface PlaybackLifecycleState {
   usesHlsJsMediaSource: boolean
   usesMpegtsMediaSource: boolean
   videoElementSrc: string | undefined
-  /** Restart playback from a rebuilt start URL (seek outside the current segment). */
+  /**
+   * Restart playback from a rebuilt start URL (seek outside the current segment, or a lost stream).
+   * A new stream is opened even when the URL is the same.
+   */
   restartPlaybackAt: (nextUrl: string) => void
 }
 
@@ -86,11 +89,14 @@ export function usePlaybackLifecycle({
   const [hlsStartState, setHlsStartState] = useState(() => ({
     baseUrl: streamStartUrl,
     currentUrl: streamStartUrl,
+    /** Counts restarts, so that one with the same URL also opens a new stream. */
+    attempt: 0,
   }))
   const directMediaUrl =
     directMediaState.baseUrl === mediaUrl ? directMediaState.currentUrl : mediaUrl
   const activeHlsStartUrl =
     hlsStartState.baseUrl === streamStartUrl ? hlsStartState.currentUrl : streamStartUrl
+  const hlsStartAttempt = hlsStartState.baseUrl === streamStartUrl ? hlsStartState.attempt : 0
   const lifecycleMode = resolvePlaybackLifecycleMode({
     sourceKind:
       sourceKind === 'direct-video' || sourceKind === 'direct-stream' ? sourceKind : 'hls-stream',
@@ -140,7 +146,9 @@ export function usePlaybackLifecycle({
       readinessUrl,
       needsAudioPlaylist: detectIPhonePlatform() || detectIPadPlatform(),
     })
-  }, [activeHlsStartUrl, lifecycleMode, readinessUrl])
+    // hlsStartAttempt makes a restart with the same URL create a new repository, and so a new stream.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeHlsStartUrl, hlsStartAttempt, lifecycleMode, readinessUrl])
 
   useEffect(() => {
     if (lifecycleMode !== 'hls-api') {
@@ -195,7 +203,11 @@ export function usePlaybackLifecycle({
   const restartPlaybackAt = useCallback(
     (nextUrl: string) => {
       if (lifecycleMode === 'hls-api') {
-        setHlsStartState({ baseUrl: streamStartUrl, currentUrl: nextUrl })
+        setHlsStartState((previous) => ({
+          baseUrl: streamStartUrl,
+          currentUrl: nextUrl,
+          attempt: previous.attempt + 1,
+        }))
         return
       }
       if (lifecycleMode === 'direct-response') {

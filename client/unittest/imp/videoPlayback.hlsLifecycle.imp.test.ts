@@ -147,3 +147,122 @@ describe('Video playback HLS lifecycle and direct stream constraints', () => {
     ])
   })
 })
+
+describe('HLS lifecycle: a stream lost while the network was away (requirements.md 3.19)', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+  })
+
+  const startReady = async (repository: {
+    start: () => Promise<{ streamId: number }>
+    fetchStreams: (
+      ...args: unknown[]
+    ) => Promise<readonly { streamId: number; isEnabled: boolean }[]>
+    keep: (streamId: number) => Promise<void>
+    stop: (streamId: number) => Promise<void>
+  }) => {
+    const controller = new HlsLifecycleController({
+      repository,
+      readinessPollMs: 200,
+      keepIntervalMs: 10000,
+    })
+    const started = controller.start()
+    await vi.advanceTimersByTimeAsync(200)
+    await started
+    expect(controller.snapshot()).toMatchObject({ state: 'ready', streamId: 7 })
+
+    return controller
+  }
+
+  it('checks every second while the server cannot be reached, and keeps the stream once it is there', async () => {
+    vi.useFakeTimers()
+    const fetchStreams = vi.fn(async () => [{ streamId: 7, isEnabled: true }])
+    const keep = vi.fn<(streamId: number) => Promise<void>>(async () => undefined)
+    const controller = await startReady({
+      start: async () => ({ streamId: 7 }),
+      fetchStreams,
+      keep,
+      stop: async () => undefined,
+    })
+    fetchStreams.mockClear()
+    keep.mockRejectedValueOnce(new TypeError('offline'))
+    fetchStreams.mockRejectedValueOnce(new TypeError('offline'))
+    fetchStreams.mockRejectedValueOnce(new TypeError('offline'))
+
+    await vi.advanceTimersByTimeAsync(10000)
+    expect(keep).toHaveBeenCalledTimes(1)
+    expect(fetchStreams).not.toHaveBeenCalled()
+
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(fetchStreams).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(fetchStreams).toHaveBeenCalledTimes(2)
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(fetchStreams).toHaveBeenCalledTimes(3)
+    expect(keep).toHaveBeenCalledTimes(2)
+    expect(controller.snapshot()).toMatchObject({ state: 'ready', streamId: 7 })
+    expect(controller.snapshot().isLost).toBeUndefined()
+
+    // Back to the keep interval.
+    await vi.advanceTimersByTimeAsync(9000)
+    expect(fetchStreams).toHaveBeenCalledTimes(3)
+    expect(keep).toHaveBeenCalledTimes(2)
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(keep).toHaveBeenCalledTimes(3)
+
+    await controller.stop()
+  })
+
+  it('reports the stream as lost when the server no longer has it, and stops keeping it', async () => {
+    vi.useFakeTimers()
+    const fetchStreams = vi.fn(async (): Promise<{ streamId: number; isEnabled: boolean }[]> => [
+      { streamId: 7, isEnabled: true },
+    ])
+    const keep = vi.fn<(streamId: number) => Promise<void>>(async () => undefined)
+    const controller = await startReady({
+      start: async () => ({ streamId: 7 }),
+      fetchStreams,
+      keep,
+      stop: async () => undefined,
+    })
+    keep.mockRejectedValue(new Error('HLS stream keep failed'))
+    fetchStreams.mockResolvedValue([{ streamId: 8, isEnabled: true }])
+
+    await vi.advanceTimersByTimeAsync(11000)
+
+    expect(controller.snapshot()).toStrictEqual({
+      state: 'ready',
+      streamId: 7,
+      playlistUrl: './streamfiles/stream7.m3u8',
+      isLost: true,
+      errorMessage: null,
+      snackbarText: null,
+    })
+    fetchStreams.mockClear()
+    keep.mockClear()
+    await vi.advanceTimersByTimeAsync(30000)
+    expect(fetchStreams).not.toHaveBeenCalled()
+    expect(keep).not.toHaveBeenCalled()
+  })
+
+  it('stops checking when playback is stopped', async () => {
+    vi.useFakeTimers()
+    const fetchStreams = vi.fn(async () => [{ streamId: 7, isEnabled: true }])
+    const keep = vi.fn<(streamId: number) => Promise<void>>(async () => undefined)
+    const controller = await startReady({
+      start: async () => ({ streamId: 7 }),
+      fetchStreams,
+      keep,
+      stop: async () => undefined,
+    })
+    keep.mockRejectedValue(new TypeError('offline'))
+    fetchStreams.mockRejectedValue(new TypeError('offline'))
+    await vi.advanceTimersByTimeAsync(11000)
+    await controller.stop()
+    fetchStreams.mockClear()
+
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(fetchStreams).not.toHaveBeenCalled()
+  })
+})

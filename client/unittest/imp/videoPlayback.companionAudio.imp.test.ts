@@ -189,7 +189,10 @@ describe('CompanionAudio', () => {
 
   describe('[AC 6.4] on a device that freezes the picture on every intervention', () => {
     /** Advances both elements in real time, with the freezes measured on an iPhone. */
-    function simulate(videoStart: number, { rateFreeze = 0.25, seekFreeze = 0.6, rate = 1 } = {}) {
+    function simulate(
+      videoStart: number,
+      { rateFreeze = 0.25, seekFreeze = 0.6, rate = 1, ignoresRate = false } = {},
+    ) {
       const { companion, video, audio } = create({
         video: fakeMedia('video', { currentTime: videoStart }),
         audio: fakeMedia('audio', { currentTime: 10 }),
@@ -221,7 +224,7 @@ describe('CompanionAudio', () => {
           if (frozenFor > 0) {
             frozenFor -= 0.01
           } else if (!video.paused) {
-            currentTime += 0.01 * playbackRate
+            currentTime += 0.01 * (ignoresRate ? rate : playbackRate)
           }
           vi.advanceTimersByTime(10)
         }
@@ -237,15 +240,18 @@ describe('CompanionAudio', () => {
 
     it.each([
       ['0.4 seconds behind', 9.6, ['rate', 'rate']],
+      ['0.15 seconds behind', 9.85, ['rate', 'rate']],
+      ['0.15 seconds ahead', 10.15, ['pause']],
       ['0.8 seconds ahead', 10.8, ['pause']],
-      ['4 seconds behind', 6, ['seek']],
-      ['5 seconds ahead', 15, ['seek']],
-      ['already in sync', 9.95, []],
+      // The seek leaves 0.1 seconds, as the freeze is not learned yet.
+      ['4 seconds behind', 6, ['seek', 'rate', 'rate']],
+      ['5 seconds ahead', 15, ['seek', 'rate', 'rate']],
+      ['already in sync', 9.93, []],
     ])('aligns a video %s once and then leaves it alone', async (_name, start, expected) => {
       const { companion, interventions, run, drift, audio } = simulate(start)
       await companion.play()
       run(300)
-      expect(Math.abs(drift())).toBeLessThan(0.12)
+      expect(Math.abs(drift())).toBeLessThanOrEqual(0.1)
       expect(interventions).toEqual(expected)
       expect(audio.playbackRate).toBe(1)
     })
@@ -254,7 +260,7 @@ describe('CompanionAudio', () => {
       const { companion, interventions, run, drift } = simulate(9.6, { rateFreeze: 0.5 })
       await companion.play()
       run(300)
-      expect(Math.abs(drift())).toBeLessThan(0.12)
+      expect(Math.abs(drift())).toBeLessThanOrEqual(0.1)
       expect(interventions.length).toBeLessThanOrEqual(4)
     })
 
@@ -262,17 +268,47 @@ describe('CompanionAudio', () => {
       const { companion, interventions, run, drift, audio } = simulate(9.6, { rate: 1.5 })
       await companion.play()
       run(300)
-      expect(Math.abs(drift())).toBeLessThan(0.18)
+      // In media time: 0.1 seconds of real time at 1.5 times the speed.
+      expect(Math.abs(drift())).toBeLessThanOrEqual(0.15)
       expect(interventions).toEqual(['rate', 'rate'])
       expect(audio.playbackRate).toBe(1.5)
       expect(companion.playbackRate).toBe(1.5)
+    })
+
+    it('corrects a drift that comes back within 3 seconds', async () => {
+      const { companion, interventions, run, drift, shift } = simulate(9.95)
+      await companion.play()
+      run(30)
+      const before = interventions.length
+      shift(-0.2)
+      run(3.5)
+      expect(interventions.length).toBeGreaterThan(before)
+      run(5)
+      expect(Math.abs(drift())).toBeLessThanOrEqual(0.1)
+
+      run(60)
+      const again = interventions.length
+      shift(-0.2)
+      run(3.5)
+      expect(interventions.length).toBeGreaterThan(again)
+      run(5)
+      expect(Math.abs(drift())).toBeLessThanOrEqual(0.1)
+    })
+
+    it('aligns a video whose speed change does not take effect', async () => {
+      // iOS sometimes keeps playing at the old speed.
+      const { companion, run, drift, audio } = simulate(9.6, { ignoresRate: true })
+      await companion.play()
+      run(300)
+      expect(Math.abs(drift())).toBeLessThanOrEqual(0.1)
+      expect(audio.playbackRate).toBe(1)
     })
 
     it('intervenes ever more rarely when nothing helps', async () => {
       const { companion, interventions, run } = simulate(6, { seekFreeze: 8 })
       await companion.play()
       run(300)
-      expect(interventions.length).toBeLessThanOrEqual(8)
+      expect(interventions.length).toBeLessThanOrEqual(10)
     })
   })
 
@@ -282,6 +318,13 @@ describe('CompanionAudio', () => {
 
     companion.restartDriftCorrection()
 
+    expect(restart).toHaveBeenCalledTimes(1)
+  })
+
+  it('[AC 8.6] starts the drift correction over when hls.js plays another quality by itself', () => {
+    const restart = vi.spyOn(DriftCorrector.prototype, 'restart')
+    const { companion } = create()
+    companion.pictureSwitched()
     expect(restart).toHaveBeenCalledTimes(1)
   })
 
@@ -446,9 +489,22 @@ describe('CompanionAudio', () => {
         advance(1)
         companion.videoReloaded()
         lackData(true)
+        advance(0.75)
+        expect(audio.paused).toBe(false)
+
+        // The usual wait for data has no time limit.
+        advance(10)
+        expect(audio.paused).toBe(true)
+      })
+
+      it('plays the audio again when the page is hidden during the wait', async () => {
+        const { video, audio, advance, lackData } = await switchQuality()
+        lackData(true)
         advance(1)
+        setHidden(true)
 
         expect(audio.paused).toBe(false)
+        expect(video.paused).toBe(true)
       })
 
       it('plays the audio again for a seek during the wait', async () => {
@@ -465,6 +521,88 @@ describe('CompanionAudio', () => {
         const { companion, video, audio, advance, lackData } = await switchQuality()
         lackData(true)
         advance(1)
+        companion.pause()
+        lackData(false)
+        advance(1)
+
+        expect(audio.paused).toBe(true)
+        expect(video.paused).toBe(true)
+      })
+    })
+
+    describe('[AC 6.4] a wait for data of the video', () => {
+      async function playing() {
+        const video = fakeMedia('video', { currentTime: 10 })
+        const audio = fakeMedia('audio', { currentTime: 10 })
+        const created = create({ video, audio })
+        await created.companion.play()
+        const advance = (seconds: number) => {
+          for (let step = 0; step < seconds * 4; step += 1) {
+            audio.currentTime += audio.paused ? 0 : 0.25
+            video.currentTime += video.paused || video.readyState < 3 ? 0 : 0.25
+            vi.advanceTimersByTime(250)
+          }
+        }
+        const lackData = (lacks: boolean) => {
+          set(video, { readyState: lacks ? 2 : 4 })
+        }
+        advance(2)
+
+        return { ...created, advance, lackData }
+      }
+
+      it('lets the audio play on through a short wait', async () => {
+        const { audio, advance, lackData } = await playing()
+        lackData(true)
+        advance(0.75)
+        lackData(false)
+        advance(2)
+
+        expect(audio.play).toHaveBeenCalledTimes(1)
+        expect(audio.paused).toBe(false)
+      })
+
+      it('pauses the audio alone after a second, for as long as the video lacks data', async () => {
+        const { video, audio, advance, lackData } = await playing()
+        lackData(true)
+        advance(1.25)
+        expect(audio.paused).toBe(true)
+        expect(video.paused).toBe(false)
+
+        advance(30)
+        expect(audio.paused).toBe(true)
+        expect(video.paused).toBe(false)
+
+        lackData(false)
+        advance(0.25)
+        expect(audio.paused).toBe(false)
+        expect(Math.abs(audio.currentTime - video.currentTime)).toBeLessThan(1.3)
+      })
+
+      it('reports the audio paused alone', async () => {
+        const { companion, advance, lackData } = await playing()
+        expect(companion.isAudioWaitingForVideo).toBe(false)
+        lackData(true)
+        advance(1.25)
+
+        expect(companion.diagnostics().state).toBe('音声停止')
+        expect(companion.isAudioWaitingForVideo).toBe(true)
+      })
+
+      it('plays the audio again when the page is hidden', async () => {
+        const { video, audio, advance, lackData } = await playing()
+        lackData(true)
+        advance(1.25)
+        setHidden(true)
+
+        expect(audio.paused).toBe(false)
+        expect(video.paused).toBe(true)
+      })
+
+      it('keeps everything paused for a pause of the user during the wait', async () => {
+        const { companion, video, audio, advance, lackData } = await playing()
+        lackData(true)
+        advance(1.25)
         companion.pause()
         lackData(false)
         advance(1)
@@ -772,10 +910,19 @@ describe('DriftCorrector', () => {
     return { corrector: new DriftCorrector(input), input }
   }
 
+  /** Measures the same drift for a second, so that a correction by speed or hold may start. */
+  function lasting(corrector: DriftCorrector, drift: number) {
+    for (let step = 0; step < 4; step += 1) {
+      corrector.update(drift)
+      vi.advanceTimersByTime(250)
+    }
+    corrector.update(drift)
+  }
+
   it('[AC 6.4] [AC 8.6] seeks the first drift over 0.25 seconds after a seek or a quality switch', () => {
     const { corrector, input } = create()
     vi.advanceTimersByTime(2000)
-    corrector.update(0.5)
+    lasting(corrector, 0.5)
     corrector.update(-0.3)
     vi.advanceTimersByTime(1100)
 
@@ -785,6 +932,83 @@ describe('DriftCorrector', () => {
 
     expect(input.seekVideo).toHaveBeenCalledTimes(1)
     expect(input.setSpeed).toHaveBeenCalledTimes(2)
+  })
+
+  it('[AC 6.4] leaves a single measurement over 0.08 seconds alone', () => {
+    const { corrector, input } = create()
+    vi.advanceTimersByTime(2000)
+    corrector.update(0.3)
+    vi.advanceTimersByTime(250)
+    corrector.update(0.02)
+    vi.advanceTimersByTime(250)
+    corrector.update(0.3)
+
+    expect(input.setSpeed).not.toHaveBeenCalled()
+    expect(input.pauseVideo).not.toHaveBeenCalled()
+  })
+
+  it('[AC 6.4] corrects a drift over 0.08 seconds that lasts a second', () => {
+    const { corrector, input } = create()
+    vi.advanceTimersByTime(2000)
+    for (let step = 0; step < 4; step += 1) {
+      corrector.update(0.09)
+      vi.advanceTimersByTime(250)
+    }
+    corrector.update(0.09)
+
+    expect(input.setSpeed).toHaveBeenCalledWith(1.15)
+  })
+
+  it('[AC 6.4] seeks instead when the faster speed does not take effect', () => {
+    const { corrector, input } = create()
+    vi.advanceTimersByTime(2000)
+    lasting(corrector, 0.5)
+    expect(input.setSpeed).toHaveBeenLastCalledWith(1.15)
+    for (let step = 0; step < 10; step += 1) {
+      vi.advanceTimersByTime(250)
+      corrector.update(0.5)
+    }
+    expect(input.seekVideo).not.toHaveBeenCalled()
+
+    for (let step = 0; step < 4; step += 1) {
+      vi.advanceTimersByTime(250)
+      corrector.update(0.5)
+    }
+
+    expect(input.setSpeed).toHaveBeenLastCalledWith(1)
+    expect(input.seekVideo).toHaveBeenCalledTimes(1)
+  })
+
+  it('[AC 6.4] keeps the faster speed while it catches up', () => {
+    const { corrector, input } = create()
+    vi.advanceTimersByTime(2000)
+    lasting(corrector, 0.5)
+    let drift = 0.5
+    for (let step = 0; step < 16; step += 1) {
+      vi.advanceTimersByTime(250)
+      drift -= 0.15 * 0.25
+      corrector.update(drift)
+    }
+
+    expect(input.seekVideo).not.toHaveBeenCalled()
+    expect(corrector.isCatchingUp).toBe(true)
+  })
+
+  it('[AC 6.4] waits at most 10 seconds between corrections that do not help', () => {
+    const { corrector, input } = create()
+    vi.advanceTimersByTime(2000)
+    const times: number[] = []
+    input.pauseVideo.mockImplementation(() => {
+      times.push(performance.now())
+    })
+    for (let step = 0; step < 60 * 4; step += 1) {
+      corrector.update(-0.3)
+      vi.advanceTimersByTime(250)
+    }
+    const gaps = times.slice(1).map((time, index) => time - times[index])
+
+    expect(Math.max(...gaps)).toBeLessThanOrEqual(10_000 + 1500)
+    expect(gaps[gaps.length - 1]).toBeGreaterThanOrEqual(8000)
   })
 
   it('[AC 6.4] seeks a drift that grows while the video waits for data after a seek', () => {
@@ -807,10 +1031,10 @@ describe('DriftCorrector', () => {
     corrector.update(0.5)
     vi.advanceTimersByTime(10000)
 
-    corrector.update(0.5)
+    lasting(corrector, 0.5)
 
     expect(input.seekVideo).toHaveBeenCalledTimes(1)
-    expect(input.setSpeed).toHaveBeenLastCalledWith(1.08)
+    expect(input.setSpeed).toHaveBeenLastCalledWith(1.15)
   })
 
   it('[AC 6.4] leaves a drift within 0.25 seconds after starting over to the speed', () => {
@@ -818,16 +1042,16 @@ describe('DriftCorrector', () => {
     corrector.restart()
     vi.advanceTimersByTime(1100)
 
-    corrector.update(0.2)
+    lasting(corrector, 0.2)
 
     expect(input.seekVideo).not.toHaveBeenCalled()
-    expect(input.setSpeed).toHaveBeenLastCalledWith(1.08)
+    expect(input.setSpeed).toHaveBeenLastCalledWith(1.15)
   })
 
   it('[AC 6.4] seeks a picture seconds behind without waiting for the interval of the speed corrections', () => {
     const { corrector, input } = create()
     vi.advanceTimersByTime(2000)
-    corrector.update(0.5)
+    lasting(corrector, 0.5)
     corrector.update(-0.3)
     vi.advanceTimersByTime(1100)
 
@@ -859,7 +1083,7 @@ describe('DriftCorrector', () => {
     }
     const seeks = input.seekVideo.mock.calls.length
     vi.advanceTimersByTime(1100)
-    corrector.update(0.05)
+    lasting(corrector, 0.05)
     vi.advanceTimersByTime(250)
     corrector.update(7)
 

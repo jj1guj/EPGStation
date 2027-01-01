@@ -130,6 +130,40 @@ export function usePlaybackSeek({
     ],
   )
 
+  /** Opens the stream again where it plays, after the server stopped it (requirements.md 3.19). */
+  const restartAtCurrentPosition = useCallback(() => {
+    const video = videoRef.current
+    if (video === null || activePlaybackStartUrl === undefined) {
+      return
+    }
+    const companion = companionRef?.current ?? null
+    resumeAfterRestartRef.current = {
+      playbackRate: companion?.playbackRate ?? video.playbackRate,
+      wasPaused: isPausedRef.current,
+    }
+    if (kind !== 'recorded-streaming') {
+      restartPlaybackAt(activePlaybackStartUrl)
+      return
+    }
+    const mediaTime = companion?.currentTime ?? video.currentTime
+    const relativeTime = Number.isFinite(mediaTime) && mediaTime > 0 ? mediaTime : 0
+    restartPlaybackAt(
+      rebuildDirectStreamUrlForSeek(
+        activePlaybackStartUrl,
+        Math.floor(activeBaseSeekSeconds + relativeTime),
+      ),
+    )
+  }, [
+    activeBaseSeekSeconds,
+    activePlaybackStartUrl,
+    companionRef,
+    isPausedRef,
+    kind,
+    restartPlaybackAt,
+    resumeAfterRestartRef,
+    videoRef,
+  ])
+
   const seekBy = useCallback(
     (deltaSeconds: number) => {
       const video = videoRef.current
@@ -241,6 +275,7 @@ export function usePlaybackSeek({
     pendingSeekTime,
     rangeSeekElementRef,
     seekBy,
+    restartAtCurrentPosition,
     seekToLiveEdge,
     commitSeekBarTime,
     previewSeekBarTime,

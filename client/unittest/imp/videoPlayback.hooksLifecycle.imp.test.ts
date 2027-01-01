@@ -220,4 +220,42 @@ describe('usePlaybackLifecycle contract', () => {
     expect(result.current.activeHlsStartUrl).toBe('./api/streams/recorded/4/hls?mode=0&ss=0')
     vi.unstubAllGlobals()
   })
+
+  it('[AC 3.19] starts the stream again on restartPlaybackAt even with the same start URL', async () => {
+    let nextId = 50
+    const starts: string[] = []
+    const fetcher = vi.fn<typeof fetch>().mockImplementation(async (input) => {
+      const url = typeof input === 'string' ? input : (input as URL | Request).toString()
+      if (url.includes('/streams/live/5/hls')) {
+        starts.push(url)
+        nextId += 1
+        return new Response(JSON.stringify({ streamId: nextId }))
+      }
+      if (url.includes('/streams?')) {
+        return new Response(JSON.stringify({ items: [{ streamId: nextId, isEnabled: true }] }))
+      }
+
+      return new Response('{}')
+    })
+    vi.stubGlobal('fetch', fetcher)
+    const { result } = setup({
+      kind: 'live',
+      sourceKind: 'hls-stream',
+      streamStartUrl: './api/streams/live/5/hls?mode=0',
+      readinessUrl: './api/streams?isHalfWidth=false',
+    })
+    await waitFor(() => {
+      expect(result.current.lifecycleSnapshot).toMatchObject({ state: 'ready', streamId: 51 })
+    })
+
+    act(() => {
+      result.current.restartPlaybackAt('./api/streams/live/5/hls?mode=0')
+    })
+
+    await waitFor(() => {
+      expect(result.current.lifecycleSnapshot).toMatchObject({ state: 'ready', streamId: 52 })
+    })
+    expect(starts).toHaveLength(2)
+    vi.unstubAllGlobals()
+  })
 })

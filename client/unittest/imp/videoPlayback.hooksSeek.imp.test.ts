@@ -213,3 +213,47 @@ describe('usePlaybackSeek seekBy contract', () => {
     expect(video.currentTime).toBe(15)
   })
 })
+
+describe('usePlaybackSeek restartAtCurrentPosition (requirements.md 3.19)', () => {
+  it('opens recorded streaming again at the position being played', () => {
+    const video = makeVideo({ currentTime: 42.7, duration: 60, playbackRate: 1.25 })
+    const { result, restartPlaybackAt, resumeAfterRestartRef } = setup({
+      videoRef: ref(video),
+      kind: 'recorded-streaming',
+      activeBaseSeekSeconds: 100,
+      activePlaybackStartUrl: './api/streams/recorded/1/hls?mode=0&ss=100',
+    })
+
+    act(() => {
+      result.current.restartAtCurrentPosition()
+    })
+
+    expect(restartPlaybackAt).toHaveBeenCalledWith('./api/streams/recorded/1/hls?mode=0&ss=142')
+    expect(resumeAfterRestartRef.current).toStrictEqual({ playbackRate: 1.25, wasPaused: false })
+  })
+
+  it('opens live again with the same start URL', () => {
+    const video = makeVideo({ currentTime: 42.7 })
+    const { result, restartPlaybackAt } = setup({
+      videoRef: ref(video),
+      kind: 'live',
+      activePlaybackStartUrl: './api/streams/live/1/hls?mode=0',
+    })
+
+    act(() => {
+      result.current.restartAtCurrentPosition()
+    })
+
+    expect(restartPlaybackAt).toHaveBeenCalledWith('./api/streams/live/1/hls?mode=0')
+  })
+
+  it('does nothing without a start URL', () => {
+    const { result, restartPlaybackAt } = setup({ videoRef: ref(makeVideo()) })
+
+    act(() => {
+      result.current.restartAtCurrentPosition()
+    })
+
+    expect(restartPlaybackAt).not.toHaveBeenCalled()
+  })
+})

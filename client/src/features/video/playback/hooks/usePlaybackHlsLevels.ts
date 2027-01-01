@@ -23,6 +23,8 @@ export interface PlaybackHlsSwitchListener {
   onSwitch: () => void
   /** A fragment of the chosen quality began to play. */
   onSwitchPlaying: () => void
+  /** While 自動, a fragment of another quality than the last began to play. */
+  onAutoSwitchPlaying?: () => void
 }
 
 function readSnapshot(hls: HlsLevelSource | null): string {
@@ -75,6 +77,29 @@ export function usePlaybackHlsLevels(
     [readHls],
   )
   const snapshot = useSyncExternalStore(subscribe, () => readSnapshot(readHls()))
+  useEffect(() => {
+    const hls = readHls()
+    const onAutoSwitchPlaying = switchListener?.onAutoSwitchPlaying
+    if (hls === null || onAutoSwitchPlaying === undefined) {
+      return
+    }
+    let lastLevel: number | undefined
+    const onFragChanged: HlsListener = (_event, data) => {
+      const level = data?.frag?.level
+      if (level === undefined) {
+        return
+      }
+      if (lastLevel !== undefined && level !== lastLevel && hls.manualLevel === -1) {
+        onAutoSwitchPlaying()
+      }
+      lastLevel = level
+    }
+    hls.on(Hls.Events.FRAG_CHANGED, onFragChanged)
+
+    return () => {
+      hls.off(Hls.Events.FRAG_CHANGED, onFragChanged)
+    }
+  }, [readHls, switchListener])
 
   return useMemo(() => {
     if (snapshot === '') {

@@ -1,15 +1,23 @@
 const SETTLE_MS = 1000
-const TOLERATED_SECONDS = 0.12
+/** Drifts up to this are left alone, so that the drift stays within 0.1 seconds. */
+const TOLERATED_SECONDS = 0.08
+/** How long a drift beyond `TOLERATED_SECONDS` has to last before it is corrected. */
+const LASTING_MS = 1000
 const MAX_HOLD_SECONDS = 3
 const MAX_SPEEDUP_SECONDS = 1
-const SPEEDUP = 1.08
-const FIRST_INTERVAL_MS = 5000
-const MAX_INTERVAL_MS = 60_000
+const SPEEDUP = 1.15
+const FIRST_INTERVAL_MS = 2000
+const MAX_INTERVAL_MS = 10_000
+const MAX_SEEK_INTERVAL_MS = 60_000
 const FIRST_SEEK_INTERVAL_MS = 2000
 /** For a while after the position was changed on purpose, a drift beyond this is seeked. */
 const AFTER_RESTART_SEEK_SECONDS = 0.25
 const AFTER_RESTART_MS = 10_000
 const MAX_RATE_CHANGE_COST_SECONDS = 0.6
+/** How long after the freeze of a speed change the catching up is measured from. */
+const SPEEDUP_MEASURE_AFTER_MS = 500
+/** Over this long, the video has to catch up by at least half of what the faster speed gives. */
+const SPEEDUP_CHECK_MS = 2000
 const MAX_SEEK_COST_SECONDS = 2
 
 export interface DriftCorrectorInput {
@@ -34,6 +42,8 @@ export class DriftCorrector {
   private seekCost = 0.5
   private lastAction: 'speedup' | 'seek' | null = null
   private isSpeedingUp = false
+  /** From when the catching up at the faster speed is measured, and the drift then (null until). */
+  private speedup: { from: number; drift: number | null } = { from: 0, drift: null }
   private holdTimerId: ReturnType<typeof setTimeout> | null = null
   private settledAt = 0
   private intervalMs = FIRST_INTERVAL_MS
@@ -42,6 +52,12 @@ export class DriftCorrector {
   private lastSeekAt = -Infinity
   private nextSeekAt = 0
   private seeksSmallDriftUntil = 0
+  /** When the drift went beyond `TOLERATED_SECONDS`; null while it is within. */
+  private overSince: number | null = null
+  /** When the drift came within `TOLERATED_SECONDS`; null while it is beyond. */
+  private withinSince: number | null = null
+  /** A speed or hold correction was made, and its result is not measured yet. */
+  private isCorrectionUnmeasured = false
 
   constructor(input: DriftCorrectorInput) {
     this.input = input
@@ -75,6 +91,7 @@ export class DriftCorrector {
   reset(): void {
     this.seeksSmallDriftUntil = 0
     this.interrupt()
+    this.isCorrectionUnmeasured = false
     this.intervalMs = FIRST_INTERVAL_MS
     this.nextCorrectionAt = 0
     this.seekIntervalMs = FIRST_SEEK_INTERVAL_MS
@@ -102,6 +119,24 @@ export class DriftCorrector {
   update(drift: number): void {
     const now = performance.now()
     if (this.isSpeedingUp) {
+      const { speedup } = this
+      if (speedup.drift === null && now >= speedup.from) {
+        speedup.drift = drift
+      }
+      const elapsedMs = now - speedup.from
+      if (
+        speedup.drift !== null &&
+        elapsedMs >= SPEEDUP_CHECK_MS &&
+        speedup.drift - drift < ((SPEEDUP - 1) * elapsedMs) / 1000 / 2
+      ) {
+        // iOS sometimes keeps playing at the old speed: the seek does not depend on it.
+        this.isSpeedingUp = false
+        this.input.setSpeed(1)
+        this.lastSeekAt = now
+        this.nextSeekAt = now + this.seekIntervalMs
+        this.seek()
+        return
+      }
       if (drift <= -this.rateChangeCost) {
         this.isSpeedingUp = false
         this.input.setSpeed(1)
@@ -113,9 +148,19 @@ export class DriftCorrector {
       return
     }
     if (this.isHolding || now < this.settledAt) {
+      this.overSince = null
+      this.withinSince = null
       return
     }
     this.learn(drift)
+    if (this.isCorrectionUnmeasured) {
+      // The interval grows only while the corrections do not bring the drift within the tolerance.
+      this.isCorrectionUnmeasured = false
+      this.intervalMs =
+        Math.abs(drift) <= TOLERATED_SECONDS
+          ? FIRST_INTERVAL_MS
+          : Math.min(this.intervalMs * 2, MAX_INTERVAL_MS)
+    }
     if (
       drift > MAX_SPEEDUP_SECONDS ||
       drift < -MAX_HOLD_SECONDS ||
@@ -124,21 +169,36 @@ export class DriftCorrector {
       if (now >= this.nextSeekAt) {
         this.lastSeekAt = now
         this.nextSeekAt = now + this.seekIntervalMs
-        this.seekIntervalMs = Math.min(this.seekIntervalMs * 2, MAX_INTERVAL_MS)
+        this.seekIntervalMs = Math.min(this.seekIntervalMs * 2, MAX_SEEK_INTERVAL_MS)
         this.seek()
       }
       return
     }
-    // The last seek helped: the next one may come soon again.
-    this.seekIntervalMs = FIRST_SEEK_INTERVAL_MS
-    this.nextSeekAt = this.lastSeekAt + FIRST_SEEK_INTERVAL_MS
-    if (Math.abs(drift) <= TOLERATED_SECONDS || now < this.nextCorrectionAt) {
+    if (Math.abs(drift) <= TOLERATED_SECONDS) {
+      this.overSince = null
+      this.withinSince ??= now
+      if (now - this.withinSince >= LASTING_MS) {
+        // The video stays with the audio again: the next seek may come soon again. A frozen video
+        // only passes by the audio.
+        this.seekIntervalMs = FIRST_SEEK_INTERVAL_MS
+        this.nextSeekAt = this.lastSeekAt + FIRST_SEEK_INTERVAL_MS
+      }
       return
     }
+    this.withinSince = null
+    this.overSince ??= now
+    if (now - this.overSince < LASTING_MS || now < this.nextCorrectionAt) {
+      return
+    }
+    this.overSince = null
     this.nextCorrectionAt = now + this.intervalMs
-    this.intervalMs = Math.min(this.intervalMs * 2, MAX_INTERVAL_MS)
+    this.isCorrectionUnmeasured = true
     if (drift > 0) {
       this.isSpeedingUp = true
+      this.speedup = {
+        from: now + this.rateChangeCost * 1000 + SPEEDUP_MEASURE_AFTER_MS,
+        drift: null,
+      }
       this.input.setSpeed(SPEEDUP)
     } else {
       this.hold(-drift)

@@ -15,6 +15,7 @@ import {
   resolveVolumeControlLabel,
 } from './playbackControls'
 import type { PlaybackCompanion } from './hooks/usePlaybackCompanionAudio'
+import { CompanionAudio } from './playbackCompanionAudio'
 import { resolveLiveDelay } from './playbackLiveWindow'
 import { resolveSubtitleRendererContract } from './playbackSettings'
 import type { PlaybackSubtitleAdapter } from './playbackSubtitle'
@@ -196,6 +197,7 @@ export function PlaybackPlayerContainer({
     return {
       onSwitch: () => companion()?.restartDriftCorrection(),
       onSwitchPlaying: () => companion()?.videoReloaded(),
+      onAutoSwitchPlaying: () => companion()?.pictureSwitched(),
     }
   }, [])
   const hlsQuality = usePlaybackHlsLevels(
@@ -296,6 +298,24 @@ export function PlaybackPlayerContainer({
     setCurrentTime: media.setCurrentTime,
     seekTo: seek.commitSeekBarTime,
   })
+  const handleAudioPause = () => {
+    // The audio paused to wait for the video is not a pause of the user (requirements.md 6.4).
+    const companion = companionRef.current
+    if (companion instanceof CompanionAudio && companion.isAudioWaitingForVideo) {
+      return
+    }
+    videoEvents.onPause()
+  }
+  const lostStreamId = lifecycleSnapshot.isLost === true ? lifecycleSnapshot.streamId : null
+  const restartedLostStreamRef = useRef<typeof lostStreamId>(null)
+  const { restartAtCurrentPosition } = seek
+  useEffect(() => {
+    // The snapshot of the lost stream stays until the new stream starts: restart only once.
+    if (lostStreamId !== null && restartedLostStreamRef.current !== lostStreamId) {
+      restartedLostStreamRef.current = lostStreamId
+      restartAtCurrentPosition()
+    }
+  }, [lostStreamId, restartAtCurrentPosition])
   useEffect(() => {
     onTimeChange?.(media.currentTime)
   }, [media.currentTime, onTimeChange])
@@ -448,7 +468,7 @@ export function PlaybackPlayerContainer({
           preload="auto"
           {...(isCompanionActive
             ? {
-                onPause: videoEvents.onPause,
+                onPause: handleAudioPause,
                 onPlay: videoEvents.onPlay,
                 onTimeUpdate: videoEvents.onTimeUpdate,
                 onVolumeChange: videoEvents.onVolumeChange,

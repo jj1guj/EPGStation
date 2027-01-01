@@ -34,6 +34,8 @@ export interface HlsLifecycleSnapshot {
   playlistUrl?: string
   /** Set when the stream also offers its sound alone. */
   audioPlaylistUrl?: string
+  /** The server stopped the ready stream, as after the network was away (requirements.md 3.19). */
+  isLost?: true
   errorMessage: string | null
   snackbarText: string | null
 }
@@ -43,6 +45,8 @@ export interface HlsLifecycleControllerOptions {
   readinessPollMs?: number
   readinessTimeoutMs?: number
   keepIntervalMs?: number
+  /** How often to check that the stream is still there after a keep failed. */
+  lostCheckMs?: number
   startRetryCount?: number
   retryDelayMs?: number
   playlistBasePath?: string
