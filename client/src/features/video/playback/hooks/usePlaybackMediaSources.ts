@@ -4,6 +4,7 @@ import Hls from 'hls.js'
 import Mpegts from 'mpegts.js'
 import { attachHlsBandwidth, readHlsBandwidth } from '../playbackHlsBandwidth'
 import { GrowingPlaylistLoader, PrefetchedPlaylistLoader } from '../playbackHlsPlaylist'
+import { whenLiveStartCushioned } from '../playbackLiveStartCushion'
 import { attachHlsRecovery } from '../playbackHlsRecovery'
 import type { PlaybackSubtitleAdapter } from '../playbackSubtitle'
 import {
@@ -67,6 +68,12 @@ export function usePlaybackMediaSources({
       ...(isRecorded && RECORDED_BUFFER),
     })
     hlsPlayerRef.current = hls
+    // A live stream waits for room behind its newest fragment before it starts (requirements.md
+    // 3.20), so the element must not start by itself as soon as it has data.
+    const wasAutoplay = video.autoplay
+    if (!isRecorded) {
+      video.autoplay = false
+    }
     const detachSubtitleBridge = attachHlsSubtitleMetadataBridge({
       hls: hls as unknown as HlsMetadataEventSource,
       getSubtitleAdapter: () => subtitleAdapterRef.current,
@@ -75,13 +82,23 @@ export function usePlaybackMediaSources({
     attachHlsBandwidth(hls)
     hls.attachMedia(video)
     hls.loadSource(effectiveMediaUrl)
+    let stopCushionWait = () => undefined as void
     hls.once(Hls.Events.MANIFEST_PARSED, () => {
-      void video.play().catch((error: unknown) => {
-        console.warn('video.play() failed', error)
-      })
+      const play = () => {
+        void video.play().catch((error: unknown) => {
+          console.warn('video.play() failed', error)
+        })
+      }
+      if (isRecorded) {
+        play()
+        return
+      }
+      stopCushionWait = whenLiveStartCushioned(hls, play)
     })
 
     return () => {
+      stopCushionWait()
+      video.autoplay = wasAutoplay
       detachSubtitleBridge()
       detachRecovery()
       hls.destroy()

@@ -15,6 +15,7 @@ function setup(overrides: {
   effectiveMediaUrl?: string
   usesHlsJsMediaSource?: boolean
   usesMpegtsMediaSource?: boolean
+  isRecorded?: boolean
 }) {
   const videoRef = overrides.videoRef ?? ref<HTMLVideoElement | null>(null)
   const subtitleAdapterRef =
@@ -32,6 +33,7 @@ function setup(overrides: {
         effectiveMediaUrl: props.effectiveMediaUrl,
         usesHlsJsMediaSource: props.usesHlsJsMediaSource,
         usesMpegtsMediaSource: props.usesMpegtsMediaSource,
+        isRecorded: overrides.isRecorded,
       }),
     {
       initialProps: {
@@ -70,7 +72,7 @@ describe('usePlaybackMediaSources HLS contract', () => {
     }).not.toThrow()
   })
 
-  it('[AC 3.1] attaches a real hls.js player to the video element, loads the source, and autoplays on manifest parsed', async () => {
+  it('[AC 3.1] attaches a real hls.js player to the video element, loads the source, and autoplays a recording on manifest parsed', async () => {
     const video = document.createElement('video')
     document.body.appendChild(video)
     const play = vi.fn(async () => undefined)
@@ -82,6 +84,7 @@ describe('usePlaybackMediaSources HLS contract', () => {
       videoRef: ref(video),
       effectiveMediaUrl: './streamfiles/stream1.m3u8',
       usesHlsJsMediaSource: true,
+      isRecorded: true,
     })
 
     expect(attachMedia).toHaveBeenCalledWith(video)
@@ -107,6 +110,93 @@ describe('usePlaybackMediaSources HLS contract', () => {
     video.remove()
   })
 
+  it('[AC 3.20] starts a live stream once its playlist reaches 6 seconds', async () => {
+    const video = document.createElement('video')
+    video.autoplay = true
+    document.body.appendChild(video)
+    const play = vi.fn(async () => undefined)
+    Object.defineProperty(video, 'play', { configurable: true, value: play })
+    const attachMedia = vi.spyOn(Hls.prototype, 'attachMedia')
+
+    const { unmount } = setup({
+      videoRef: ref(video),
+      effectiveMediaUrl: './streamfiles/stream3.m3u8',
+      usesHlsJsMediaSource: true,
+    })
+    // The element would start by itself as soon as it has data.
+    expect(video.autoplay).toBe(false)
+    const hls = attachMedia.mock.instances[0] as Hls
+    let edge = 2.002
+    vi.spyOn(hls, 'latestLevelDetails', 'get').mockImplementation(() => ({ edge }) as never)
+    // hls.js's own handlers would reject the partial details.
+    hls.removeAllListeners(Hls.Events.LEVEL_LOADED)
+    await act(async () => {
+      hls.trigger(Hls.Events.MANIFEST_PARSED, {
+        levels: [],
+        firstLevel: 0,
+        audioTracks: [],
+        subtitleTracks: [],
+        stats: {},
+      } as never)
+      await Promise.resolve()
+    })
+    expect(play).not.toHaveBeenCalled()
+
+    edge = 6.006
+    await act(async () => {
+      hls.trigger(Hls.Events.LEVEL_LOADED, { details: { edge } } as never)
+      await Promise.resolve()
+    })
+    expect(play).toHaveBeenCalledOnce()
+
+    unmount()
+    expect(video.autoplay).toBe(true)
+    video.remove()
+  })
+
+  it('[AC 3.20] leaves a recording to start by itself', () => {
+    const video = document.createElement('video')
+    video.autoplay = true
+
+    setup({
+      videoRef: ref(video),
+      effectiveMediaUrl: './streamfiles/stream5.m3u8',
+      usesHlsJsMediaSource: true,
+      isRecorded: true,
+    })
+
+    expect(video.autoplay).toBe(true)
+  })
+
+  it('[AC 3.20] stops waiting for the live playlist when the player goes away', async () => {
+    vi.useFakeTimers()
+    const video = document.createElement('video')
+    const play = vi.fn(async () => undefined)
+    Object.defineProperty(video, 'play', { configurable: true, value: play })
+    const attachMedia = vi.spyOn(Hls.prototype, 'attachMedia')
+
+    const { unmount } = setup({
+      videoRef: ref(video),
+      effectiveMediaUrl: './streamfiles/stream4.m3u8',
+      usesHlsJsMediaSource: true,
+    })
+    const hls = attachMedia.mock.instances[0] as Hls
+    act(() => {
+      hls.trigger(Hls.Events.MANIFEST_PARSED, {
+        levels: [],
+        firstLevel: 0,
+        audioTracks: [],
+        subtitleTracks: [],
+        stats: {},
+      } as never)
+    })
+    unmount()
+    vi.advanceTimersByTime(20_000)
+
+    expect(play).not.toHaveBeenCalled()
+    vi.useRealTimers()
+  })
+
   it('[AC 3.6] logs (does not throw) when the autoplay after HLS manifest parsed rejects', async () => {
     const video = document.createElement('video')
     document.body.appendChild(video)
@@ -121,6 +211,7 @@ describe('usePlaybackMediaSources HLS contract', () => {
       videoRef: ref(video),
       effectiveMediaUrl: './streamfiles/stream2.m3u8',
       usesHlsJsMediaSource: true,
+      isRecorded: true,
     })
 
     const hls = attachMedia.mock.instances[0] as Hls
