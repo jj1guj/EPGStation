@@ -56,7 +56,7 @@ interface SyntheticEncoderChild extends EventEmitter {
     readonly kill: ReturnType<typeof vi.fn>;
     readonly pid: number;
     readonly signalCode: null;
-    readonly stderr: null;
+    readonly stderr: PassThrough | null;
     readonly stdin: null;
     readonly stdout: PassThrough | null;
 }
@@ -206,13 +206,17 @@ const createOperationalLoggerProbe = (): {
     };
 };
 
-const createSyntheticEncoderChild = (stdout: PassThrough | null, pid: number): SyntheticEncoderChild =>
+const createSyntheticEncoderChild = (
+    stdout: PassThrough | null,
+    pid: number,
+    stderr: PassThrough | null = null,
+): SyntheticEncoderChild =>
     Object.assign(new EventEmitter(), {
         exitCode: null,
         kill: vi.fn(() => true),
         pid,
         signalCode: null,
-        stderr: null,
+        stderr,
         stdin: null,
         stdout,
     });
@@ -943,6 +947,40 @@ describe('encode producer logging contract', () => {
         } finally {
             vi.clearAllTimers();
             vi.useRealTimers();
+            child.removeAllListeners();
+        }
+    });
+
+    it('[OL-SPEC-ENCODE-FAILURE] records the last lines the failed process wrote to stderr as the reason (server-encoding 6.10)', async () => {
+        vi.useFakeTimers();
+        const { loggers, probes } = createOperationalLoggerProbe();
+        const stderr = new PassThrough();
+        const child = createSyntheticEncoderChild(null, 48127, stderr);
+        const { encoder } = createEncoderHarness(loggers, child, 45);
+
+        try {
+            await encoder.start();
+            stderr.write('Input #0, mpegts\n');
+            stderr.write('frame=  100 fps=60 q=-1.0 size=  1KiB time=N/A bitrate=N/A speed=N/A\r');
+            for (let i = 0; i < 25; i++) {
+                stderr.write(`line ${i}\n`);
+            }
+            stderr.write('frame=  200 fps=60 q=-1.0 size=  2KiB time=N/A bitrate=N/A speed=N/A\r\n\n');
+            stderr.write('size=N/A time=N/A bitrate=N/A speed=N/A\r\n');
+            stderr.write('[mp4 @ 0x1] Application provided duration: 10800006000 is invalid\n');
+            await vi.advanceTimersByTimeAsync(0);
+            child.emit('exit', 234, null);
+
+            const lines = [
+                ...Array.from({ length: 19 }, (_, i) => `line ${i + 6}`),
+                '[mp4 @ 0x1] Application provided duration: 10800006000 is invalid',
+            ];
+            expect(probes.encode.error).toHaveBeenCalledWith('encode failed: 45 null');
+            expect(probes.encode.error).toHaveBeenCalledWith(`encode process stderr: 45\n${lines.join('\n')}`);
+        } finally {
+            vi.clearAllTimers();
+            vi.useRealTimers();
+            stderr.destroy();
             child.removeAllListeners();
         }
     });

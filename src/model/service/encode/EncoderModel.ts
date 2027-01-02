@@ -82,8 +82,12 @@ class EncoderModel implements IEncoderModel {
     private childExitListener: ((code: number | null, signal: NodeJS.Signals | null) => void) | null = null;
     /** `childProcess.stdout` へ張った進捗パース用 `data` listener の参照（未設定なら `null`）。 */
     private stdoutDataListener: ((data: any) => void) | null = null;
-    /** `childProcess.stderr` へ張ったデバッグログ出力用 `data` listener の参照（未設定なら `null`）。 */
+    /** `childProcess.stderr` へ張った、デバッグログ出力と失敗の理由の保持用 `data` listener の参照（未設定なら `null`）。 */
     private stderrDataListener: ((data: any) => void) | null = null;
+    /** 失敗の理由としてログへ残す、変換処理が標準エラー出力へ最後に出した行（進捗行と空行を除く）。 */
+    private stderrTail: string[] = [];
+    /** 標準エラー出力の、まだ改行の来ていない最後の行。 */
+    private stderrPartialLine = '';
 
     constructor(
         @inject('ILoggerModel') logger: ILoggerModel,
@@ -328,8 +332,11 @@ class EncoderModel implements IEncoderModel {
          */
         // debug 用
         if (this.childProcess.stderr !== null) {
+            this.stderrTail = [];
+            this.stderrPartialLine = '';
             this.stderrDataListener = data => {
                 this.log.encode.debug(String(data));
+                this.keepStderrTail(String(data));
             };
             this.childProcess.stderr.on('data', this.stderrDataListener);
         }
@@ -365,6 +372,27 @@ class EncoderModel implements IEncoderModel {
         // プロセスの即時終了対応
         if (ProcessUtil.isExited(this.childProcess) === true) {
             void this.childEndProcessing(this.childProcess.exitCode, this.childProcess.signalCode, outputFilePath);
+        }
+    }
+
+    /**
+     * 標準エラー出力の最後の行を、進捗行（`frame=`・`size=` で始まる行）と空行を除いて最大
+     * `EncoderModel.STDERR_TAIL_LINES` 行まで持つ。行は改行（`\r` を含む）で区切る。
+     * @param text 標準エラー出力の続き
+     */
+    private keepStderrTail(text: string): void {
+        const parts = (this.stderrPartialLine + text).split(/\r\n|\r|\n/);
+        // split は必ず 1 つ以上を返す
+        this.stderrPartialLine = parts.pop() as string;
+        for (const part of parts) {
+            const line = part.trimEnd();
+            if (line.length === 0 || line.startsWith('frame=') || line.startsWith('size=')) {
+                continue;
+            }
+            this.stderrTail.push(line);
+        }
+        if (this.stderrTail.length > EncoderModel.STDERR_TAIL_LINES) {
+            this.stderrTail = this.stderrTail.slice(-EncoderModel.STDERR_TAIL_LINES);
         }
     }
 
@@ -591,6 +619,12 @@ class EncoderModel implements IEncoderModel {
         } else if (code !== 0) {
             // エンコードが正常終了しなかった
             this.log.encode.error(`encode failed: ${this.encodeOption.encodeId} ${outputFilePath}`);
+            this.keepStderrTail('\n');
+            if (this.stderrTail.length > 0) {
+                this.log.encode.error(
+                    `encode process stderr: ${this.encodeOption.encodeId}\n${this.stderrTail.join('\n')}`,
+                );
+            }
         } else {
             // エンコード正常終了
             this.log.encode.info(`Successfully encod: ${this.encodeOption.encodeId} ${outputFilePath}`);
@@ -678,6 +712,8 @@ namespace EncoderModel {
     export const ENCODE_PRIPORITY = 10;
     export const DEFAULT_TIMEOUT_RATE = 4.0;
     export const MAX_PROGRESS_RECORD_BYTES = 64 * 1024;
+    /** 失敗の理由としてログへ残す、標準エラー出力の最後の行数。 */
+    export const STDERR_TAIL_LINES = 20;
 }
 
 export default EncoderModel;
