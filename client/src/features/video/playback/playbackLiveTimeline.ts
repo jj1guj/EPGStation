@@ -49,14 +49,66 @@ export function resolveLiveAudioOffset(
   hls: HlsTimelineSource | null,
   videoTime: number,
   audio: HTMLAudioElement,
+  /**
+   * The `EXT-X-PROGRAM-DATE-TIME` dates of the audio playlist, null while it is being read; left
+   * out, the start date of the audio is used as it is.
+   */
+  audioSegmentDates?: readonly number[] | null,
 ): number | 'unsupported' | null {
   const videoStart = resolveHlsJsStartDate(hls, videoTime)
   if (typeof videoStart !== 'number') {
     return videoStart
   }
   const audioStart = readStartDate(audio)
+  if (audioStart === null) {
+    return null
+  }
+  const start =
+    audioSegmentDates === undefined ? audioStart : snapStartDate(audioStart, audioSegmentDates)
 
-  return audioStart === null ? null : (videoStart - audioStart) / 1000
+  return start === null ? null : (videoStart - start) / 1000
+}
+
+/** Half of the second Safari rounds the start date of the audio to. */
+const ROUNDED_START_DATE_MS = 500
+
+/**
+ * iPhone Safari rounds `getStartDate()` to the second (requirements.md 6.5): a date on the second
+ * is moved to the date of the audio fragment within half a second. Null while the audio playlist is
+ * being read.
+ */
+function snapStartDate(date: number, segmentDates: readonly number[] | null): number | null {
+  if (date % 1000 !== 0) {
+    return date
+  }
+  if (segmentDates === null) {
+    return null
+  }
+  const nearest = segmentDates.find(
+    (segmentDate) => Math.abs(segmentDate - date) <= ROUNDED_START_DATE_MS,
+  )
+
+  return nearest ?? date
+}
+
+/** The `EXT-X-PROGRAM-DATE-TIME` dates of a media playlist, in ms. */
+export function parsePlaylistDates(playlist: string): number[] {
+  const dates: number[] = []
+  for (const line of playlist.split('\n')) {
+    if (line.startsWith('#EXT-X-PROGRAM-DATE-TIME:')) {
+      // ffmpeg writes the zone as `+0900`, which Safari does not parse.
+      const text = line
+        .slice('#EXT-X-PROGRAM-DATE-TIME:'.length)
+        .trim()
+        .replace(/([+-]\d{2})(\d{2})$/, '$1:$2')
+      const date = Date.parse(text)
+      if (Number.isFinite(date)) {
+        dates.push(date)
+      }
+    }
+  }
+
+  return dates
 }
 
 function formatDate(time: number | 'unsupported' | null): string {
@@ -89,4 +141,66 @@ export function describeLiveTimeline(
     `v断片${fragment === undefined ? '?' : `${String(fragment.sn)}@${fragment.start.toFixed(3)}`}`,
     `a範囲${seekable.length === 0 ? '?' : `${seekable.start(0).toFixed(3)}-${formatEnd(seekable)}`}`,
   ].join(' ')
+}
+
+/** The audio playlist is read again no sooner than this while it is older than the audio. */
+const AUDIO_PLAYLIST_RELOAD_MS = 2000
+
+/**
+ * The `EXT-X-PROGRAM-DATE-TIME` dates of the live audio playlist, to move the start date Safari
+ * rounds to the second (requirements.md 6.5). Read once, and again while the playlist read is older
+ * than the fragment the audio started at.
+ */
+export class LiveAudioSegmentDates {
+  private dates: number[] | null = null
+  private isLoading = false
+  private loadedAt = Number.NEGATIVE_INFINITY
+
+  constructor(
+    private readonly url: string,
+    private readonly fetcher: (url: string) => Promise<Response> = (url) => fetch(url),
+  ) {
+    this.load()
+  }
+
+  /** The dates, null until the playlist is first read; empty when it cannot be read. */
+  read(audio: HTMLAudioElement): readonly number[] | null {
+    const { dates } = this
+    const start = readStartDate(audio)
+    const last = dates?.at(-1)
+    if (
+      dates !== null &&
+      last !== undefined &&
+      start !== null &&
+      start % 1000 === 0 &&
+      start > last - ROUNDED_START_DATE_MS &&
+      !dates.some((date) => Math.abs(date - start) <= ROUNDED_START_DATE_MS) &&
+      performance.now() - this.loadedAt >= AUDIO_PLAYLIST_RELOAD_MS
+    ) {
+      this.load()
+    }
+
+    return dates
+  }
+
+  private load(): void {
+    if (this.isLoading) {
+      return
+    }
+    this.isLoading = true
+    this.loadedAt = performance.now()
+    void this.fetcher(this.url)
+      .then((response) => response.text())
+      .then(
+        (playlist) => {
+          this.dates = parsePlaylistDates(playlist)
+        },
+        () => {
+          this.dates ??= []
+        },
+      )
+      .finally(() => {
+        this.isLoading = false
+      })
+  }
 }

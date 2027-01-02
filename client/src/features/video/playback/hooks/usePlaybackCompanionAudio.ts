@@ -5,6 +5,7 @@ import { withStartFragment } from '../lib/playbackShellSupport'
 import type { PlaybackLifecycleMode } from '../playbackLifecycle'
 import {
   describeLiveTimeline,
+  LiveAudioSegmentDates,
   resolveLiveAudioOffset,
   type HlsTimelineSource,
 } from '../playbackLiveTimeline'
@@ -130,13 +131,23 @@ export function usePlaybackCompanionAudio({
       companion = recorded
     } else {
       let isAudioOnly = audioPlaylistUrl !== undefined
+      // Safari rounds the start date of the audio; the audio playlist tells it to the ms.
+      const audioSegmentDates =
+        kind === 'live' && audioPlaylistUrl !== undefined
+          ? new LiveAudioSegmentDates(audioPlaylistUrl)
+          : undefined
       const hls = new CompanionAudio({
         ...common,
         ...(kind === 'live'
           ? {
               timeline: 'offset' as const,
               getAudioOffset: () =>
-                resolveLiveAudioOffset(hlsPlayerRef.current, video.currentTime, audio),
+                resolveLiveAudioOffset(
+                  hlsPlayerRef.current,
+                  video.currentTime,
+                  audio,
+                  isAudioOnly ? audioSegmentDates?.read(audio) : undefined,
+                ),
               describeTimeline: () => describeLiveTimeline(hlsPlayerRef.current, video, audio),
             }
           : { timeline: 'same-after-start' as const }),
