@@ -356,7 +356,7 @@ export function PlaybackPlayerContainer({
     companionRef,
     onPlayRejected: videoEvents.onPause,
   })
-  // How the audio and the video stand, shown next to the resolution (requirements.md 9.4).
+  // How the audio and the video stand, sent to the server's access log (requirements.md 9.4).
   const syncDiagnosticsSourceRef = useMemo<RefObject<SyncDiagnosticsSource | null>>(
     () => ({
       get current() {
@@ -366,11 +366,7 @@ export function PlaybackPlayerContainer({
     }),
     [],
   )
-  const syncDiagnostics = usePlaybackSyncDiagnostics(
-    syncDiagnosticsSourceRef,
-    isCompanionActive,
-    readinessUrl,
-  )
+  usePlaybackSyncDiagnostics(syncDiagnosticsSourceRef, isCompanionActive, readinessUrl)
   // The delay of the sound output, chosen in the settings (requirements.md 8.7).
   const outputDelay = useSyncExternalStore(subscribeOutputDelay, readOutputDelay)
   const audioDelay = useMemo<PlaybackQualityChoice | undefined>(
@@ -478,7 +474,7 @@ export function PlaybackPlayerContainer({
       ) : undefined}
       {resolutionLabel === null ? undefined : (
         <div className={styles.resolutionLabel} data-testid="playback-resolution">
-          {syncDiagnostics === null ? resolutionLabel : `${resolutionLabel} ${syncDiagnostics}`}
+          {resolutionLabel}
         </div>
       )}
       {isPlayerLoading || isCompanionWaiting ? (

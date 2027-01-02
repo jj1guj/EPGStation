@@ -1,7 +1,6 @@
-import { useEffect, useState, type RefObject } from 'react'
+import { useEffect, type RefObject } from 'react'
 import type { CompanionDiagnostics } from '../playbackCompanionAudio'
 
-const READ_INTERVAL_MS = 250
 const REPORT_INTERVAL_MS = 5000
 
 export interface SyncDiagnosticsSource {
@@ -34,45 +33,35 @@ export function formatSyncDiagnostics({
 }
 
 /**
- * How the audio element and the video stand while the audio carries the sound (requirements.md
- * 9.4), read every 250ms. Null while the video carries the sound.
+ * Sends how the audio element and the video stand while the audio carries the sound
+ * (requirements.md 9.4) every 5 seconds, to be read from the server's access log. Nothing is
+ * shown on the screen.
  */
 export function usePlaybackSyncDiagnostics(
   companionRef: RefObject<SyncDiagnosticsSource | null>,
   isActive: boolean,
-  /** Where the diagnostics are sent every 5 seconds, to be read from the server's access log. */
   reportUrl?: string,
-): string | null {
-  const [text, setText] = useState<string | null>(null)
-
+): void {
   useEffect(() => {
-    if (!isActive) {
+    if (!isActive || reportUrl === undefined) {
       return
     }
-    let last: string | null = null
-    let report: string | null = null
     const timerId = setInterval(() => {
       const companion = companionRef.current
-      const diagnostics = companion === null ? null : companion.diagnostics()
-      last = diagnostics === null ? null : formatSyncDiagnostics(diagnostics)
-      report =
-        last === null || diagnostics?.detail === undefined ? last : `${last} ${diagnostics.detail}`
-      setText(last)
-    }, READ_INTERVAL_MS)
-    const reportTimerId = setInterval(() => {
-      if (reportUrl !== undefined && report !== null) {
-        const separator = reportUrl.includes('?') ? '&' : '?'
-        void fetch(`${reportUrl}${separator}syncdiag=${encodeURIComponent(report)}`).catch(
-          () => undefined,
-        )
+      if (companion === null) {
+        return
       }
+      const diagnostics = companion.diagnostics()
+      const text = formatSyncDiagnostics(diagnostics)
+      const report = diagnostics.detail === undefined ? text : `${text} ${diagnostics.detail}`
+      const separator = reportUrl.includes('?') ? '&' : '?'
+      void fetch(`${reportUrl}${separator}syncdiag=${encodeURIComponent(report)}`).catch(
+        () => undefined,
+      )
     }, REPORT_INTERVAL_MS)
 
     return () => {
       clearInterval(timerId)
-      clearInterval(reportTimerId)
     }
   }, [companionRef, isActive, reportUrl])
-
-  return isActive ? text : null
 }

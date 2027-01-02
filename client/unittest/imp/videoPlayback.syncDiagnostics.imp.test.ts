@@ -55,29 +55,31 @@ describe('usePlaybackSyncDiagnostics', () => {
     vi.useRealTimers()
   })
 
-  it('[AC 9.4] reads the diagnostics every 250ms while the audio carries the sound', () => {
-    let drift = 0.1
-    const companion: SyncDiagnosticsSource = {
-      diagnostics: () => ({
-        drift,
-        state: null,
-        videoReadyState: 4,
-        audioReadyState: 4,
-        pictureLag: 0,
-        offset: null,
-      }),
-    }
-    const { result } = renderHook(() => usePlaybackSyncDiagnostics({ current: companion }, true))
+  it('[AC 9.4] reads the diagnostics only when it sends them, and shows nothing', () => {
+    const fetcher = vi.fn(async () => new Response('{}'))
+    vi.stubGlobal('fetch', fetcher)
+    const diagnostics = vi.fn(() => ({
+      drift: 0.1,
+      state: null,
+      videoReadyState: 4,
+      audioReadyState: 4,
+      pictureLag: 0,
+      offset: null,
+    }))
+    const { result } = renderHook(() =>
+      usePlaybackSyncDiagnostics({ current: { diagnostics } }, true, './api/streams'),
+    )
     act(() => {
-      vi.advanceTimersByTime(250)
+      vi.advanceTimersByTime(4750)
     })
-    expect(result.current).toBe('+0.10s v4/a4 表示遅れ0.00s')
+    expect(diagnostics).not.toHaveBeenCalled()
 
-    drift = -0.5
     act(() => {
       vi.advanceTimersByTime(250)
     })
-    expect(result.current).toBe('-0.50s v4/a4 表示遅れ0.00s')
+    expect(diagnostics).toHaveBeenCalledTimes(1)
+    expect(result.current).toBeUndefined()
+    vi.unstubAllGlobals()
   })
 
   it('[AC 9.4] sends the diagnostics to the server every 5 seconds', () => {
@@ -111,7 +113,7 @@ describe('usePlaybackSyncDiagnostics', () => {
     vi.unstubAllGlobals()
   })
 
-  it('[AC 9.4] adds the timeline details to what is sent, not to what is shown', () => {
+  it('[AC 9.4] adds the timeline details to what is sent', () => {
     const fetcher = vi.fn(async () => new Response('{}'))
     vi.stubGlobal('fetch', fetcher)
     const companion: SyncDiagnosticsSource = {
@@ -125,26 +127,38 @@ describe('usePlaybackSyncDiagnostics', () => {
         detail: 'v起点00:31:00.186 a起点00:31:00.000',
       }),
     }
-    const { result } = renderHook(() =>
+    renderHook(() =>
       usePlaybackSyncDiagnostics({ current: companion }, true, './api/streams?isHalfWidth=true'),
     )
     act(() => {
       vi.advanceTimersByTime(5000)
     })
 
-    expect(result.current).toBe('+0.01s v4/a4 表示遅れ0.00s 時刻差0.19s')
     expect(fetcher).toHaveBeenCalledWith(
       `./api/streams?isHalfWidth=true&syncdiag=${encodeURIComponent('+0.01s v4/a4 表示遅れ0.00s 時刻差0.19s v起点00:31:00.186 a起点00:31:00.000')}`,
     )
     vi.unstubAllGlobals()
   })
 
-  it('[AC 9.4] shows nothing while the video carries the sound', () => {
-    const { result } = renderHook(() => usePlaybackSyncDiagnostics({ current: null }, false))
+  it('[AC 9.4] sends nothing while the video carries the sound', () => {
+    const fetcher = vi.fn(async () => new Response('{}'))
+    vi.stubGlobal('fetch', fetcher)
+    const companion: SyncDiagnosticsSource = {
+      diagnostics: () => ({
+        drift: 0.1,
+        state: null,
+        videoReadyState: 4,
+        audioReadyState: 4,
+        pictureLag: 0,
+        offset: null,
+      }),
+    }
+    renderHook(() => usePlaybackSyncDiagnostics({ current: companion }, false, './api/streams'))
     act(() => {
-      vi.advanceTimersByTime(500)
+      vi.advanceTimersByTime(10_000)
     })
 
-    expect(result.current).toBeNull()
+    expect(fetcher).not.toHaveBeenCalled()
+    vi.unstubAllGlobals()
   })
 })
