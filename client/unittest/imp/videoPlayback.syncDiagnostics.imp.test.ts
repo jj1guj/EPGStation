@@ -111,6 +111,34 @@ describe('usePlaybackSyncDiagnostics', () => {
     vi.unstubAllGlobals()
   })
 
+  it('[AC 9.4] adds the timeline details to what is sent, not to what is shown', () => {
+    const fetcher = vi.fn(async () => new Response('{}'))
+    vi.stubGlobal('fetch', fetcher)
+    const companion: SyncDiagnosticsSource = {
+      diagnostics: () => ({
+        drift: 0.01,
+        state: null,
+        videoReadyState: 4,
+        audioReadyState: 4,
+        pictureLag: 0,
+        offset: 0.19,
+        detail: 'v起点00:31:00.186 a起点00:31:00.000',
+      }),
+    }
+    const { result } = renderHook(() =>
+      usePlaybackSyncDiagnostics({ current: companion }, true, './api/streams?isHalfWidth=true'),
+    )
+    act(() => {
+      vi.advanceTimersByTime(5000)
+    })
+
+    expect(result.current).toBe('+0.01s v4/a4 表示遅れ0.00s 時刻差0.19s')
+    expect(fetcher).toHaveBeenCalledWith(
+      `./api/streams?isHalfWidth=true&syncdiag=${encodeURIComponent('+0.01s v4/a4 表示遅れ0.00s 時刻差0.19s v起点00:31:00.186 a起点00:31:00.000')}`,
+    )
+    vi.unstubAllGlobals()
+  })
+
   it('[AC 9.4] shows nothing while the video carries the sound', () => {
     const { result } = renderHook(() => usePlaybackSyncDiagnostics({ current: null }, false))
     act(() => {

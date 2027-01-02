@@ -145,7 +145,7 @@ client/src/
 - `hooks/usePlaybackWakeLock.ts` — 音声要素で再生している間の画面の点灯維持（要求 6 の 12）。
 - `playbackHlsLevels.ts` / `hooks/usePlaybackHlsLevels.ts` — hls.js の画質の一覧と固定（要求 8 の 6）。前者は hls.js の `levels` から一覧と現在の画質を求め、後者は hls.js の `MANIFEST_PARSED`・`LEVELS_UPDATED`・`LEVEL_SWITCHING` で一覧を作り直し、固定する画質は `currentLevel` に渡し（読み込み済みの部分を捨てて今の位置から読み直す）、`自動` は `nextLevel` に `-1` を渡す（読み込み済みの部分はそのまま使う）。
 - `playbackOutputDelay.ts` — `音の遅れ`（要求 6 の 13、要求 8 の 7）の選べる値、`localStorage` の読み書き、変更の通知。`CompanionAudio` は音声要素と `<video>` の時刻の差（`readOffset`）に、`RecordedCompanionAudio` は音声要素の位置の読み書き（`audioTime`・`moveAudio`）に、この秒数を足す。`usePlaybackCompanionAudio` は変更の通知を受けると、今の位置へ seek して合わせ直す。
-- `hooks/usePlaybackSyncDiagnostics.ts` — 音声要素で鳴らしている間のずれと補正の状態の表示（要求 9 の 4）。`CompanionAudio.diagnostics()` を 250ms ごとに読み、文字列にする。5 秒ごとに、その文字列を readiness の URL に `syncdiag` として付けて送る。
+- `hooks/usePlaybackSyncDiagnostics.ts` — 音声要素で鳴らしている間のずれと補正の状態の表示（要求 9 の 4）。`CompanionAudio.diagnostics()` を 250ms ごとに読み、文字列にする。5 秒ごとに、その文字列を readiness の URL に `syncdiag` として付けて送る。live では `diagnostics().detail`（`describeLiveTimeline` が作る、各要素の時刻 0 の日時・位置・読み込み済みの範囲）を後ろに足して送り、画面には出さない。
 - `hooks/usePlaybackResolution.ts` — 再生中の解像度の表示（要求 9）。`<video>` の `videoHeight` を `loadedmetadata`・`resize`・`emptied` のたびに読み直す。hls.js と iOS の HLS は、画質を切り替えて映像の大きさが変わると `resize` を出す。
 - `hooks/usePlaybackMediaSession.ts` — 音声要素で再生している間の Media Session（要求 6 の 8）。
 - `recordedPlaybackPositions.ts` / `hooks/useRecordedPlaybackPosition.ts` / `components/ResumeNotice.tsx` — 録画の続きからの再生（要求 7）。順に、`localStorage` の読み書きと変更の通知、開始位置への seek と保存のタイミング、`最初から再生` の表示を持つ。再生画面の page が開始位置を 1 回だけ読み、recorded streaming の `ss` と player に渡す。

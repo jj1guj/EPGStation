@@ -50,15 +50,19 @@ export function usePlaybackSyncDiagnostics(
       return
     }
     let last: string | null = null
+    let report: string | null = null
     const timerId = setInterval(() => {
       const companion = companionRef.current
-      last = companion === null ? null : formatSyncDiagnostics(companion.diagnostics())
+      const diagnostics = companion === null ? null : companion.diagnostics()
+      last = diagnostics === null ? null : formatSyncDiagnostics(diagnostics)
+      report =
+        last === null || diagnostics?.detail === undefined ? last : `${last} ${diagnostics.detail}`
       setText(last)
     }, READ_INTERVAL_MS)
     const reportTimerId = setInterval(() => {
-      if (reportUrl !== undefined && last !== null) {
+      if (reportUrl !== undefined && report !== null) {
         const separator = reportUrl.includes('?') ? '&' : '?'
-        void fetch(`${reportUrl}${separator}syncdiag=${encodeURIComponent(last)}`).catch(
+        void fetch(`${reportUrl}${separator}syncdiag=${encodeURIComponent(report)}`).catch(
           () => undefined,
         )
       }

@@ -21,6 +21,8 @@ export interface CompanionDiagnostics {
   pictureLag: number
   /** Live: seconds to add to a time of the video to get the time of the audio; else null. */
   offset: number | null
+  /** Sent to the server but not shown: where the times of the elements come from. */
+  detail?: string
 }
 
 export interface CompanionAudioInput {
@@ -32,6 +34,8 @@ export interface CompanionAudioInput {
    * audio. Null while unknown, 'unsupported' when it cannot be known.
    */
   getAudioOffset?: () => number | 'unsupported' | null
+  /** With the `offset` timeline: the details sent with the diagnostics (requirements.md 9.4). */
+  describeTimeline?: () => string
   /** Seconds the sound output lags (requirements.md 6.13); the video is held back by them. */
   getOutputDelay?: () => number
   /** The browser refused to play sound without a user gesture; both elements are paused. */
@@ -315,6 +319,7 @@ export class CompanionAudio {
       audioReadyState: this.audio.readyState,
       pictureLag: this.pictureLag(),
       offset: this.input.timeline === 'offset' ? offset : null,
+      ...(this.input.describeTimeline !== undefined && { detail: this.input.describeTimeline() }),
     }
   }
 

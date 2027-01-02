@@ -3,7 +3,11 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { CompanionAudio } from '../playbackCompanionAudio'
 import { withStartFragment } from '../lib/playbackShellSupport'
 import type { PlaybackLifecycleMode } from '../playbackLifecycle'
-import { resolveLiveAudioOffset, type HlsTimelineSource } from '../playbackLiveTimeline'
+import {
+  describeLiveTimeline,
+  resolveLiveAudioOffset,
+  type HlsTimelineSource,
+} from '../playbackLiveTimeline'
 import {
   readCompanionLeads,
   RecordedCompanionAudio,
@@ -133,6 +137,7 @@ export function usePlaybackCompanionAudio({
               timeline: 'offset' as const,
               getAudioOffset: () =>
                 resolveLiveAudioOffset(hlsPlayerRef.current, video.currentTime, audio),
+              describeTimeline: () => describeLiveTimeline(hlsPlayerRef.current, video, audio),
             }
           : { timeline: 'same-after-start' as const }),
         onUnavailable: (reason) => {
